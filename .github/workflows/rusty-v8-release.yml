@@ -7,7 +7,11 @@ on:
   workflow_dispatch:
     inputs:
       staged_run_id:
-        description: Reuse the staged pairs from a completed run on this branch
+        description: Reuse staged pairs from a run on this branch
+        required: false
+        type: string
+      probe_target:
+        description: Retest one available native pair without waiting for the other builds
         required: false
         type: string
 
@@ -16,7 +20,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: rusty-v8-release-${{ github.ref }}
+  group: rusty-v8-release-${{ github.ref }}${{ inputs.probe_target && format('-probe-{0}', inputs.probe_target) || '' }}
   cancel-in-progress: false
 
 env:
@@ -35,7 +39,7 @@ jobs:
       version: ${{ steps.metadata.outputs.version }}
       source_revision: ${{ steps.metadata.outputs.source_revision }}
       release_tag: ${{ steps.metadata.outputs.release_tag }}
-      matrix: ${{ steps.metadata.outputs.matrix }}
+      matrix: ${{ steps.probe.outputs.matrix || steps.metadata.outputs.matrix }}
       cross_smoke_matrix: ${{ steps.metadata.outputs.cross_smoke_matrix }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -53,6 +57,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           STAGED_RUN_ID: ${{ inputs.staged_run_id }}
+          PROBE_TARGET: ${{ inputs.probe_target }}
         run: |
           # A tag can reuse only a successful validation of this exact commit.
           # All seven pairs go through the native probes and aggregation again.
@@ -69,12 +74,16 @@ jobs:
             fi
             exit 0
           fi
-          if [[ -z "$STAGED_RUN_ID" ]]; then exit 0; fi
+          if [[ -z "$STAGED_RUN_ID" ]]; then
+            [[ -z "$PROBE_TARGET" ]] || { echo 'A single probe requires staged inputs'; exit 1; }
+            exit 0
+          fi
           [[ "$STAGED_RUN_ID" =~ ^[0-9]+$ ]]
           source_sha="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$STAGED_RUN_ID" |
-            jq -er --arg repo "$GITHUB_REPOSITORY" --arg branch "$GITHUB_REF_NAME" '
+            jq -er --arg repo "$GITHUB_REPOSITORY" --arg branch "$GITHUB_REF_NAME" --arg probe "$PROBE_TARGET" '
               select(.path == ".github/workflows/rusty-v8-release.yml"
-                and .event == "workflow_dispatch" and .status == "completed"
+                and .event == "workflow_dispatch"
+                and (.status == "completed" or ($probe != "" and .status == "in_progress"))
                 and .head_repository.full_name == $repo and .head_branch == $branch)
               | .head_sha | select(test("^[0-9a-f]{40}$"))')"
           gh api "repos/$GITHUB_REPOSITORY/compare/$source_sha...$GITHUB_SHA" |
@@ -93,6 +102,18 @@ jobs:
           args=(metadata --github-output "$GITHUB_OUTPUT")
           if [ "$EVENT_NAME" = push ]; then args+=(--tag "$REF_NAME"); fi
           python3 -B build/v8/release.py "${args[@]}"
+
+      - name: Select one directly executable target for a diagnostic run
+        id: probe
+        if: inputs.probe_target != ''
+        env:
+          TARGET: ${{ inputs.probe_target }}
+          MATRIX: ${{ steps.metadata.outputs.matrix }}
+        run: |
+          matrix="$(jq -ce --arg target "$TARGET" '
+            .include |= map(select(.target == $target and .smoke == "run"))
+            | select(.include | length == 1)' <<< "$MATRIX")"
+          echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
 
   build:
     name: Sandbox / ${{ matrix.target }}
@@ -234,6 +255,7 @@ jobs:
           python -B build/v8/smoke.py "${args[@]}"
 
   test-arm:
+    if: inputs.probe_target == ''
     name: Execute sandbox / ${{ matrix.target }}
     needs: [ metadata, build ]
     runs-on: ${{ matrix.runner }}
@@ -282,6 +304,7 @@ jobs:
           "$RUNNER_TEMP/v8-bazel-inputs"
 
   verify:
+    if: inputs.probe_target == ''
     needs: [ metadata, build, test-arm ]
     runs-on: ubuntu-24.04
     timeout-minutes: 10

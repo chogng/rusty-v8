@@ -27,10 +27,32 @@ from build.v8.release import (
     verify_release,
     verify_staged,
 )
-from build.v8.reuse import WORKFLOW, compatible, sources
+from build.v8.reuse import WORKFLOW, _producer, _recipe, compatible, sources
 
 
 class StagedReuseTests(unittest.TestCase):
+    def test_target_scoped_build_inputs(self):
+        gnu = "x86_64-unknown-linux-gnu"
+        arm = "aarch64-unknown-linux-gnu"
+        shared = "        cargo_command=build\n"
+        block = (
+            '        if [[ "$TARGET" == x86_64-unknown-linux-gnu ]]; then\n'
+            "          # Use the target sysroot.\n"
+            "          python -B build/linux/sysroot_scripts/install-sysroot.py --arch=amd64\n"
+            '          export GN_ARGS="$GN_ARGS use_sysroot=true"\n'
+            "        fi\n"
+        )
+        self.assertEqual(_recipe(block + shared, arm), shared)
+        self.assertNotEqual(_recipe(block + shared, gnu), shared)
+        self.assertNotEqual(_recipe(block + shared, arm), _recipe(block, arm))
+        self.assertNotEqual(_recipe(block.replace("==", "!="), arm), "")
+        self.assertNotEqual(_recipe(block.replace("then", "then exit 1"), arm), "")
+
+    def test_ignores_only_rechecked_gn_validation(self):
+        script = "def validate_gn_args(): pass\ndef stage_pair(): return 1\n"
+        self.assertEqual(_producer(script), _producer(script.replace("pass", "raise")))
+        self.assertNotEqual(_producer(script), _producer(script.replace("1", "2")))
+
     def test_only_consumer_edits_can_cross_commits(self):
         with tempfile.TemporaryDirectory() as directory, contextlib.chdir(directory):
 
@@ -101,7 +123,7 @@ class StagedReuseTests(unittest.TestCase):
             },
         ]
         self.assertEqual(
-            sources("owner/repo", "main", "new", "6", {"gnu", "mac"}),
+            sources("owner/repo", "main", "new", "6", {"gnu": "gnu", "mac": "mac"}),
             {"mac": "3", "gnu": "2"},
         )
         self.assertEqual(api.call_count, 3)
@@ -120,7 +142,7 @@ class StagedReuseTests(unittest.TestCase):
                 }
             ]
         }
-        self.assertEqual(sources("owner/repo", "", "new", "2", {"mac"}), {})
+        self.assertEqual(sources("owner/repo", "", "new", "2", {"mac": "mac"}), {})
 
 
 class V8ReleaseTests(unittest.TestCase):

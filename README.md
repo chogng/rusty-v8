@@ -22,10 +22,14 @@ the staged inputs and cannot fall back to an older download.
   It checks all seven targets without publishing. Each target can restore its
   own archive and bindings from the last 20 manual runs on the branch.
   Completed runs on ancestor commits qualify when only approved documentation,
-  orchestration or consumer files changed. Source pins, compiler settings and
-  producer edits invalidate reuse. Tags still require the exact commit.
+  orchestration or consumer files changed. Target-specific compiler steps
+  invalidate the affected target. Shared build changes invalidate all targets.
+  The current validator checks the recorded GN arguments on every restore.
+  Tags still require the exact commit.
   Missing or invalid pairs are rebuilt. Set `staged_run_id` to select a compatible
-  run on this branch. With `probe_target`, a missing pair fails without compiling.
+  run on this branch. A staged `probe_target` fails if its pair is missing.
+  Without a staged run, a native probe may build from source. The x64 musl
+  probe requires a staged GNU host pair.
   ARM probes wait for their own producer. Linux cross-link checks also need
   the x64 GNU host pair. All required checks gate the release.
 - Each producer uses disk-only sccache and transfers the cache as one archive.

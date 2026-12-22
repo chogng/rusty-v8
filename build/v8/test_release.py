@@ -264,7 +264,7 @@ class V8ReleaseTests(unittest.TestCase):
             ("x64", "x86_64-unknown-linux-gnu", "v8-source"),
             ("x64", "aarch64-unknown-linux-musl", "v8-source-arm64"),
             ("arm64", "aarch64-apple-darwin", "v8-source"),
-            ("arm64", "x86_64-apple-darwin", "v8-source-x64"),
+            ("arm64", "x86_64-unknown-linux-gnu", "v8-source-x64"),
         ):
             with self.subTest(host=host, target=target):
                 self.assertEqual(
@@ -362,7 +362,11 @@ class V8ReleaseTests(unittest.TestCase):
         metadata = release_metadata(self.root, f"rusty-v8-v{self.version}")
         matrix = json.loads(metadata["matrix"])["include"]
         self.assertEqual(set(load_v8_lock()), {row["target"] for row in matrix})
-        self.assertEqual(8, len(matrix))
+        self.assertEqual(7, len(matrix))
+        self.assertEqual(
+            ["aarch64-apple-darwin"],
+            [row["target"] for row in matrix if row["target"].endswith("-apple-darwin")],
+        )
         arm_gnu = next(
             row for row in matrix if row["target"] == "aarch64-unknown-linux-gnu"
         )
@@ -544,7 +548,7 @@ class V8ReleaseTests(unittest.TestCase):
             self.assertTrue(
                 pair.archive.url.startswith("https://github.com/chogng/ash/releases/")
             )
-        self.assertEqual(33, len(list(self.dist.iterdir())))
+        self.assertEqual(4 * len(pairs) + 1, len(list(self.dist.iterdir())))
         self.assertEqual(before, lock.read_bytes())
 
     def test_verify_rejects_missing_extra_and_corrupt_assets(self):

@@ -29,7 +29,6 @@ PROFILE = "ptrcomp_sandbox_release"
 # ARM64 Linux and Windows producers cross-link their probes on x64.
 BUILD_TARGETS = {
     "aarch64-apple-darwin": ("macos-26", "run"),
-    "x86_64-apple-darwin": ("macos-26-intel", "run"),
     "aarch64-unknown-linux-gnu": ("ubuntu-24.04", "link"),
     "x86_64-unknown-linux-gnu": ("ubuntu-24.04", "run"),
     "aarch64-unknown-linux-musl": ("ubuntu-24.04", "link"),
@@ -48,7 +47,6 @@ CROSS_SMOKE_RUNNERS = {
 # check. The GNU SDK matches Ash's hermetic Rust/C++ consumer ABI.
 BAZEL_PLATFORMS = {
     "aarch64-apple-darwin": "@llvm//platforms:macos_arm64",
-    "x86_64-apple-darwin": "@llvm//platforms:macos_amd64",
     "aarch64-unknown-linux-gnu": "@llvm//platforms:linux_arm64_gnu.2.28",
     "x86_64-unknown-linux-gnu": "@llvm//platforms:linux_amd64_gnu.2.28",
     "aarch64-unknown-linux-musl": "//third_party/v8:linux_arm64_musl",

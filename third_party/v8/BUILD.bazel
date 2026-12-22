@@ -137,7 +137,6 @@ alias(
         "@rules_rs//rs/platforms/config:aarch64-pc-windows-msvc": "@ash_rusty_v8_aarch64_pc_windows_msvc_archive//file",
         "@rules_rs//rs/platforms/config:aarch64-unknown-linux-gnu": ":rusty_v8_aarch64_gnu_for_bazel",
         ":platform_aarch64_unknown_linux_musl": ":rusty_v8_aarch64_musl_for_bazel",
-        "@rules_rs//rs/platforms/config:x86_64-apple-darwin": "@ash_rusty_v8_x86_64_apple_darwin_archive//file",
         "@rules_rs//rs/platforms/config:x86_64-pc-windows-msvc": "@ash_rusty_v8_x86_64_pc_windows_msvc_archive//file",
         "@rules_rs//rs/platforms/config:x86_64-unknown-linux-gnu": ":rusty_v8_x86_64_gnu_with_compatible_libcxx",
         ":platform_x86_64_unknown_linux_musl": ":rusty_v8_x86_64_musl_with_compatible_libcxx",
@@ -159,7 +158,6 @@ alias(
         "@rules_rs//rs/platforms/config:aarch64-pc-windows-msvc": "@ash_rusty_v8_aarch64_pc_windows_msvc_binding//file",
         "@rules_rs//rs/platforms/config:aarch64-unknown-linux-gnu": "@ash_rusty_v8_aarch64_unknown_linux_gnu_binding//file",
         ":platform_aarch64_unknown_linux_musl": "@ash_rusty_v8_aarch64_unknown_linux_musl_binding//file",
-        "@rules_rs//rs/platforms/config:x86_64-apple-darwin": "@ash_rusty_v8_x86_64_apple_darwin_binding//file",
         "@rules_rs//rs/platforms/config:x86_64-pc-windows-msvc": "@ash_rusty_v8_x86_64_pc_windows_msvc_binding//file",
         "@rules_rs//rs/platforms/config:x86_64-unknown-linux-gnu": "@ash_rusty_v8_x86_64_unknown_linux_gnu_binding//file",
         ":platform_x86_64_unknown_linux_musl": "@ash_rusty_v8_x86_64_unknown_linux_musl_binding//file",
@@ -329,7 +327,6 @@ alias(
         "@rules_rs//rs/platforms/config:x86_64-unknown-linux-gnu": ":rusty_v8_source_archive_with_compatible_libcxx",
         ":platform_x86_64_unknown_linux_musl": ":rusty_v8_source_archive_with_compatible_libcxx",
         "@rules_rs//rs/platforms/config:aarch64-apple-darwin": ":rusty_v8_source_archive",
-        "@rules_rs//rs/platforms/config:x86_64-apple-darwin": ":rusty_v8_source_archive",
     }),
 )
 
@@ -370,7 +367,6 @@ rust_bindgen(
         "//conditions:default": [],
     }) + select({
         "@rules_rs//rs/platforms/config:aarch64-apple-darwin": ["--target=arm64-apple-darwin"],
-        "@rules_rs//rs/platforms/config:x86_64-apple-darwin": ["--target=x86_64-apple-darwin"],
         ":platform_aarch64_unknown_linux_musl": ["--target=aarch64-unknown-linux-musl"],
         ":platform_x86_64_unknown_linux_musl": ["--target=x86_64-unknown-linux-musl"],
         "@llvm//platforms/config:linux_aarch64_gnu": ["--target=aarch64-unknown-linux-gnu"],

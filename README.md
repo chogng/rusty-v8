@@ -21,7 +21,7 @@ the staged inputs and cannot fall back to an older download.
 - Producer-input PRs run recipe contracts and Linux/Windows source checks.
 - Main pushes run recipe contracts and version checks. Fixed recipes have no schedule.
 - Manual source validation builds Linux/Windows pairs and executes their probes.
-- Tags `rusty-v8-v<version>` build all eight targets, execute native probes, verify
+- Tags `rusty-v8-v<version>` build seven targets (Apple Silicon on macOS, ARM64 and x64 on Windows, Linux GNU and Linux musl), execute native probes, verify
   provenance and publish an immutable prerelease without replacing `latest`.
 - Manual release runs execute the same full matrix without publishing. Staged inputs
   may be reused only after the existing immutable-source checks pass.

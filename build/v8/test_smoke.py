@@ -80,8 +80,21 @@ class V8SmokeTests(unittest.TestCase):
                 "".join(f"{sha256(path)}  {path.name}\n" for path in paths)
             )
             arguments = bazel_arguments(
-                target, self.directory, self.directory / "repos", run=arch == "amd64"
+                target,
+                self.directory,
+                self.directory / "repos",
+                run=arch == "amd64",
+                host_target=self.target,
             )
+            overrides = [
+                arg for arg in arguments if arg.startswith("--override_repository=")
+            ]
+            self.assertEqual(4, len(overrides))
+            for arg, original in zip(overrides, paths + self.paths, strict=True):
+                files = Path(arg.split("=", 2)[2]) / "file"
+                self.assertEqual(
+                    original.read_bytes(), (files / original.name).read_bytes()
+                )
             self.assertIn(f"--platforms=//third_party/v8:linux_{arch}_musl", arguments)
             self.assertEqual(
                 arch == "amd64",

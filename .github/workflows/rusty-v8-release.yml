@@ -90,7 +90,8 @@ jobs:
             jq -e '(.status == "ahead" or .status == "identical") and
               (.files | type == "array" and length < 300 and all(.[];
                 (.filename == ".github/workflows/rusty-v8-release.yml" or
-                 .filename == "probe/src/lib.rs" or .filename == "probe/src/array_sort_regression.js")
+                 .filename == "probe/src/lib.rs" or .filename == "probe/src/array_sort_regression.js" or
+                 .filename == "build/v8/smoke.py" or .filename == "build/v8/test_smoke.py")
                 and .status == "modified"))'
           echo "run_id=$STAGED_RUN_ID" >> "$GITHUB_OUTPUT"
       - name: Resolve and validate the exact V8 pin
@@ -188,7 +189,7 @@ jobs:
           export GN_ARGS="v8_enable_partition_alloc=false"
           cargo "+$UPSTREAM_TOOLCHAIN" build --locked --release --target "$TARGET" --features v8_enable_sandbox
       - name: Set up Bazel source producer and consumer
-        if: runner.os != 'Windows'
+        if: runner.os != 'Windows' && (needs.metadata.outputs.staged_run_id == '' || runner.os == 'macOS' || matrix.target == 'x86_64-unknown-linux-gnu')
         uses: bazel-contrib/setup-bazel@c5acdfb288317d0b5c0bbd7a396a3dc868bb0f86
         with:
           bazelisk-cache: true
@@ -245,14 +246,48 @@ jobs:
           path: probes/${{ matrix.target }}/*
           if-no-files-found: error
           overwrite: true
-      - name: Verify staged pair through the Bazel consumer
-        if: runner.os != 'Windows'
+      - name: Verify native pair through the Bazel consumer
+        if: runner.os == 'macOS' || matrix.target == 'x86_64-unknown-linux-gnu'
+        run: python -B build/v8/smoke.py bazel --target "$TARGET" --artifacts "dist/$TARGET" --output "$RUNNER_TEMP/v8-bazel-inputs"
+
+  # Cross builds need both the GNU exec platform and the target pair. Start
+  # after staging so a fast musl producer never races the host upload.
+  bazel-linux:
+    if: inputs.probe_target == '' || inputs.probe_target == 'x86_64-unknown-linux-musl'
+    needs: [ metadata, build ]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
+        with:
+          python-version: "3.12"
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          pattern: rusty-v8-${{ needs.metadata.outputs.version }}-*-unknown-linux-*
+          merge-multiple: true
+          path: dist
+          github-token: ${{ github.token }}
+          run-id: ${{ inputs.probe_target && needs.metadata.outputs.staged_run_id || github.run_id }}
+      - uses: bazel-contrib/setup-bazel@c5acdfb288317d0b5c0bbd7a396a3dc868bb0f86
+        with:
+          bazelisk-cache: true
+          disk-cache: v8-linux-consumer
+          repository-cache: true
+      - name: Test x64 musl and cross-link each ARM64 consumer
         env:
-          SMOKE: ${{ matrix.smoke }}
+          PROBE_TARGET: ${{ inputs.probe_target }}
         run: |
-          args=(bazel --target "$TARGET" --artifacts "dist/$TARGET" --output "$RUNNER_TEMP/v8-bazel-inputs")
-          if [ "$SMOKE" = link ]; then args+=(--link-only); fi
-          python -B build/v8/smoke.py "${args[@]}"
+          args=(bazel --artifacts dist --host-target x86_64-unknown-linux-gnu --output "$RUNNER_TEMP/v8-bazel-inputs")
+          python -B build/v8/smoke.py "${args[@]}" --target x86_64-unknown-linux-musl
+          if [[ -z "$PROBE_TARGET" ]]; then
+            for target in aarch64-unknown-linux-gnu aarch64-unknown-linux-musl; do
+              python -B build/v8/smoke.py "${args[@]}" --target "$target" --link-only
+            done
+          fi
 
   test-arm:
     if: inputs.probe_target == ''
@@ -305,7 +340,7 @@ jobs:
 
   verify:
     if: inputs.probe_target == ''
-    needs: [ metadata, build, test-arm ]
+    needs: [ metadata, build, test-arm, bazel-linux ]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:

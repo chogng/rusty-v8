@@ -239,14 +239,23 @@ def build_cargo_probe(
 
 
 def bazel_arguments(
-    target: str, artifacts: Path, output: Path, *, run: bool, root: Path = ROOT
+    target: str,
+    artifacts: Path,
+    output: Path,
+    *,
+    run: bool,
+    host_target: str | None = None,
+    root: Path = ROOT,
 ) -> list[str]:
     if target not in BAZEL_PLATFORMS:
         # MSVC archives cannot be linked by the registered Windows GNU C++ toolchain.
         raise ValueError("No matching Bazel C++ toolchain for this V8 artifact ABI")
-    paths = [
-        Path(value) for value in pair_environment(target, artifacts, root).values()
-    ]
+    # Verify all inputs before writing either repository.
+    pairs = {target: pair_environment(target, artifacts, root)}
+    if host_target is not None and host_target != target:
+        # rules_rs also resolves build-script inputs in the exec configuration.
+        # The host and target repositories must each contain their own pair.
+        pairs[host_target] = pair_environment(host_target, artifacts, root)
     arguments = [
         "test" if run else "build",
         "//probe:probe-unit-tests",
@@ -256,6 +265,26 @@ def bazel_arguments(
         # the staged release files through the actual prebuilt consumer path.
         "--//:rusty_v8_from_source=False",
     ]
+    for triple, pair in pairs.items():
+        _override_pair(arguments, triple, [Path(p) for p in pair.values()], output)
+    if run:
+        arguments += ["--test_arg=--test-threads=1", "--test_output=errors"]
+        if target == "x86_64-unknown-linux-musl":
+            arguments.append(
+                "--extra_toolchains=//third_party/v8:musl_x64_tests_on_linux_host"
+            )
+    else:
+        # Bazel 9 resolves the test execution toolchain even during `build`.
+        # Cross-linking must not require an execution host for the target CPU.
+        arguments.append(
+            "--@bazel_tools//tools/test:incompatible_use_default_test_toolchain=false"
+        )
+    return arguments
+
+
+def _override_pair(
+    arguments: list[str], target: str, paths: list[Path], output: Path
+) -> None:
     for kind, path in zip(("archive", "binding"), paths, strict=True):
         repository = f"ash_rusty_v8_{target.replace('-', '_')}_{kind}"
         directory = (output / repository).resolve()
@@ -270,19 +299,6 @@ def bazel_arguments(
         )
         # Override the two downloaded files, preserving all real consumer rules.
         arguments.append(f"--override_repository={repository}={directory}")
-    if run:
-        arguments += ["--test_arg=--test-threads=1", "--test_output=errors"]
-        if target == "x86_64-unknown-linux-musl":
-            arguments.append(
-                "--extra_toolchains=//third_party/v8:musl_x64_tests_on_linux_host"
-            )
-    else:
-        # Bazel 9 resolves the test execution toolchain even during `build`.
-        # Cross-linking must not require an execution host for the target CPU.
-        arguments.append(
-            "--@bazel_tools//tools/test:incompatible_use_default_test_toolchain=false"
-        )
-    return arguments
 
 
 def main() -> None:
@@ -305,6 +321,7 @@ def main() -> None:
     cargo.add_argument("--output", type=Path, required=True)
     bazel = commands.add_parser("bazel")
     bazel.add_argument("--target", choices=BAZEL_PLATFORMS, required=True)
+    bazel.add_argument("--host-target", choices=BAZEL_PLATFORMS)
     bazel.add_argument("--artifacts", type=Path, required=True)
     bazel.add_argument("--output", type=Path, required=True)
     bazel.add_argument("--link-only", action="store_true")
@@ -346,7 +363,11 @@ def main() -> None:
         build_cargo_probe(args.target, args.artifacts, args.output)
     else:
         arguments = bazel_arguments(
-            args.target, args.artifacts, args.output, run=not args.link_only
+            args.target,
+            args.artifacts,
+            args.output,
+            run=not args.link_only,
+            host_target=args.host_target,
         )
         print(shlex.join([args.bazel, *arguments]), flush=True)
         subprocess.run(

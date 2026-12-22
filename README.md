@@ -17,13 +17,14 @@ the staged inputs and cannot fall back to an older download.
 
 ## Validation and publication
 
-- Producer-input PRs run recipe contracts and Linux/Windows source checks.
-- Main pushes run recipe contracts and version checks. Fixed recipes have no schedule.
-- Manual source validation builds Linux/Windows pairs and executes their probes.
-- Tags `rusty-v8-v<version>` build seven targets (Apple Silicon on macOS, ARM64 and x64 on Windows, Linux GNU and Linux musl), execute native probes, verify
-  provenance and publish an immutable prerelease without replacing `latest`.
-- Manual release runs execute the same full matrix without publishing. Staged inputs
-  may be reused only after the existing immutable-source checks pass.
+- Pull requests and main pushes run script tests and version checks only.
+- Run `rusty-v8-release` manually before adopting a new engine or build recipe.
+  It builds and tests all seven targets without publishing. Use `staged_run_id`
+  to retest compatible outputs and `probe_target` to diagnose one native pair.
+- A `rusty-v8-v<version>` tag reuses a complete successful manual run on the
+  same commit when available, or builds the pairs from source. It repeats
+  native probes and provenance checks before publishing an immutable prerelease.
+  The prerelease does not replace `latest`.
 
 The shared build action checks out the pinned Git revision with recursive
 submodules. The crates.io package omits required GN inputs, including ICU data

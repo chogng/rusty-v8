@@ -1,7 +1,9 @@
 name: rusty-v8-release
 
 on:
+  pull_request:
   push:
+    branches: [ main ]
     tags: [ "rusty-v8-v*.*.*" ]
   # Manual runs validate the source build without creating a release.
   workflow_dispatch:
@@ -20,8 +22,8 @@ permissions:
   contents: read
 
 concurrency:
-  group: rusty-v8-release-${{ github.ref }}${{ inputs.probe_target && format('-probe-{0}', inputs.probe_target) || '' }}
-  cancel-in-progress: false
+  group: rusty-v8-${{ github.event_name }}-${{ github.ref }}${{ inputs.probe_target && format('-probe-{0}', inputs.probe_target) || '' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
   CARGO_NET_GIT_FETCH_WITH_CLI: "true"
@@ -54,6 +56,7 @@ jobs:
         run: python -B -m unittest -v build.v8.test_release build.v8.test_smoke
       - name: Select staged inputs for native verification
         id: staged
+        if: github.event_name == 'workflow_dispatch' || github.ref_type == 'tag'
         env:
           GH_TOKEN: ${{ github.token }}
           STAGED_RUN_ID: ${{ inputs.staged_run_id }}
@@ -89,7 +92,8 @@ jobs:
           gh api "repos/$GITHUB_REPOSITORY/compare/$source_sha...$GITHUB_SHA" |
             jq -e '(.status == "ahead" or .status == "identical") and
               (.files | type == "array" and length < 300 and all(.[];
-                (.filename == ".github/workflows/rusty-v8-release.yml" or
+                (.filename == ".github/workflows/v8-source.yml" and .status == "removed") or
+                (.filename == "README.md" or .filename == ".github/workflows/rusty-v8-release.yml" or
                  .filename == "probe/src/lib.rs" or .filename == "probe/src/array_sort_regression.js" or
                  .filename == "build/v8/smoke.py" or .filename == "build/v8/test_smoke.py")
                 and .status == "modified"))'
@@ -97,11 +101,10 @@ jobs:
       - name: Resolve and validate the exact V8 pin
         id: metadata
         env:
-          EVENT_NAME: ${{ github.event_name }}
           REF_NAME: ${{ github.ref_name }}
         run: |
           args=(metadata --github-output "$GITHUB_OUTPUT")
-          if [ "$EVENT_NAME" = push ]; then args+=(--tag "$REF_NAME"); fi
+          if [ "$GITHUB_REF_TYPE" = tag ]; then args+=(--tag "$REF_NAME"); fi
           python3 -B build/v8/release.py "${args[@]}"
 
       - name: Select one directly executable target for a diagnostic run
@@ -117,6 +120,8 @@ jobs:
           echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
 
   build:
+    # PRs and main pushes stop after the script tests and version checks.
+    if: github.event_name == 'workflow_dispatch' || github.ref_type == 'tag'
     name: Sandbox / ${{ matrix.target }}
     needs: metadata
     runs-on: ${{ matrix.runner }}

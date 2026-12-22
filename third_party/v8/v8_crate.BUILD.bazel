@@ -33,10 +33,13 @@ cc_library(
     for name in ["dragonbox", "fast_float", "fp16"]
 ]
 
-cc_library(
-    name = "simdutf",
+filegroup(
+    name = "simdutf_cpp",
     srcs = ["third_party/simdutf/simdutf.cpp"],
+)
+
+cc_library(
+    name = "simdutf_headers",
     hdrs = ["third_party/simdutf/simdutf.h"],
     strip_include_prefix = "third_party/simdutf",
-    copts = ["-std=c++20"],
 )

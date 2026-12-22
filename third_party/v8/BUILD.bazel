@@ -178,7 +178,7 @@ exports_files([
 # Use the exact dependencies shipped with the pinned crate.
 [
     alias(name = name, actual = "@v8_crate//:" + name)
-    for name in ["dragonbox", "fast_float", "fp16", "simdutf"]
+    for name in ["dragonbox", "fast_float", "fp16"]
 ]
 
 V8_COPTS = ["-std=c++20"]
@@ -227,6 +227,19 @@ cc_library(
     ],
 )
 
+V8_CUSTOM_LIBCXX_DEPS = select({
+    ":use_rusty_v8_custom_libcxx": [":rusty_v8_custom_libcxx_headers"],
+    "//conditions:default": [],
+})
+
+# Compile the vendored implementation with the same libc++ as V8 and mksnapshot.
+cc_library(
+    name = "simdutf",
+    srcs = ["@v8_crate//:simdutf_cpp"],
+    copts = V8_COPTS + V8_CUSTOM_LIBCXX_COPTS,
+    deps = ["@v8_crate//:simdutf_headers"] + V8_CUSTOM_LIBCXX_DEPS,
+)
+
 # The binding now uses V8 internals for handle ownership and microtask queues.
 # Preserve those checks and compile against the very same engine headers.
 [
@@ -252,12 +265,7 @@ cc_library(
         "@v8//:core_lib_icu",
         "@v8//:rusty_v8_crdtp_headers",
         "@v8//:rusty_v8_internal_headers",
-    ] + select({
-        ":use_rusty_v8_custom_libcxx": [
-            ":rusty_v8_custom_libcxx_headers",
-        ],
-        "//conditions:default": [],
-    }),
+    ] + V8_CUSTOM_LIBCXX_DEPS,
 )
 
 # This is a real C++ dependency closure: Bazel owns generated sources, host

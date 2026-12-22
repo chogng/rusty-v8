@@ -20,7 +20,10 @@ the staged inputs and cannot fall back to an older download.
 - Pull requests and main pushes run script tests and version checks only.
 - Run `rusty-v8-release` manually before adopting a new engine or build recipe.
   It checks all seven targets without publishing. Each target can restore its
-  own archive and bindings from the last 20 manual runs on the same commit.
+  own archive and bindings from the last 20 manual runs on the branch.
+  Completed runs on ancestor commits qualify when only approved documentation,
+  orchestration or consumer files changed. Source pins, compiler settings and
+  producer edits invalidate reuse. Tags still require the exact commit.
   Missing or invalid pairs are rebuilt. Set `staged_run_id` to select a compatible
   run on this branch. With `probe_target`, a missing pair fails without compiling.
   ARM probes wait for their own producer. Linux cross-link checks also need

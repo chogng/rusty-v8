@@ -1,6 +1,7 @@
 """Exercise producer outputs, version gates and complete-release verification."""
 
 import base64
+import contextlib
 import gzip
 import hashlib
 import json
@@ -26,6 +27,100 @@ from build.v8.release import (
     verify_release,
     verify_staged,
 )
+from build.v8.reuse import WORKFLOW, compatible, sources
+
+
+class StagedReuseTests(unittest.TestCase):
+    def test_only_consumer_edits_can_cross_commits(self):
+        with tempfile.TemporaryDirectory() as directory, contextlib.chdir(directory):
+
+            def git(*args):
+                return subprocess.check_output(["git", *args], text=True).strip()
+
+            def commit():
+                git("add", ".")
+                git(
+                    "-c",
+                    "user.name=test",
+                    "-c",
+                    "user.email=test@example.org",
+                    "commit",
+                    "-qm",
+                    "test",
+                )
+                compatible.cache_clear()
+                return git("rev-parse", "HEAD")
+
+            self.addCleanup(compatible.cache_clear)
+            git("init", "-q")
+            Path("README.md").write_text("before")
+            base = commit()
+            Path("README.md").write_text("after")
+            consumer = commit()
+            self.assertTrue(compatible(base))
+            Path("upstream-source-lock.json").write_text("new pin")
+            producer = commit()
+            self.assertFalse(compatible(base))
+            self.assertTrue(compatible(producer))
+            git("checkout", "-q", consumer)
+            compatible.cache_clear()
+            self.assertFalse(compatible(producer))
+
+    @patch("build.v8.reuse.api")
+    @patch("build.v8.reuse.compatible", return_value=True)
+    def test_newest_unexpired_pair_per_target(self, check, api):
+        run = {
+            "status": "completed",
+            "event": "workflow_dispatch",
+            "path": WORKFLOW,
+            "head_repository": {"full_name": "owner/repo"},
+            "head_branch": "main",
+            "head_sha": "older",
+        }
+        api.side_effect = [
+            {
+                "workflow_runs": [
+                    dict(run, id=5, head_branch="other"),
+                    dict(run, id=4, status="in_progress"),
+                    dict(run, id=3),
+                    dict(run, id=2),
+                    dict(run, id=1),
+                ]
+            },
+            {
+                "artifacts": [
+                    {"name": "mac", "expired": False},
+                    {"name": "gnu", "expired": True},
+                ]
+            },
+            {
+                "artifacts": [
+                    {"name": "mac", "expired": False},
+                    {"name": "gnu", "expired": False},
+                ]
+            },
+        ]
+        self.assertEqual(
+            sources("owner/repo", "main", "new", "6", {"gnu", "mac"}),
+            {"mac": "3", "gnu": "2"},
+        )
+        self.assertEqual(api.call_count, 3)
+
+    @patch("build.v8.reuse.api")
+    def test_tag_never_uses_an_ancestor(self, api):
+        api.return_value = {
+            "workflow_runs": [
+                {
+                    "id": 1,
+                    "status": "completed",
+                    "event": "workflow_dispatch",
+                    "path": WORKFLOW,
+                    "head_repository": {"full_name": "owner/repo"},
+                    "head_sha": "older",
+                }
+            ]
+        }
+        self.assertEqual(sources("owner/repo", "", "new", "2", {"mac"}), {})
 
 
 class V8ReleaseTests(unittest.TestCase):

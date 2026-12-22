@@ -60,6 +60,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           ref: ${{ github.sha }}
+          fetch-depth: ${{ github.event_name == 'workflow_dispatch' && '0' || '1' }}
           persist-credentials: false
 
       - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
@@ -88,14 +89,7 @@ jobs:
                 and (.status == "completed" or ($probe != "" and .status == "in_progress"))
                 and .head_repository.full_name == $repo and .head_branch == $branch)
               | .head_sha | select(test("^[0-9a-f]{40}$"))')"
-          gh api "repos/$GITHUB_REPOSITORY/compare/$source_sha...$GITHUB_SHA" |
-            jq -e '(.status == "ahead" or .status == "identical") and
-              (.files | type == "array" and length < 300 and all(.[];
-                (.filename == ".github/workflows/v8-source.yml" and .status == "removed") or
-                (.filename == "README.md" or .filename == ".github/workflows/rusty-v8-release.yml" or
-                 .filename == "probe/src/lib.rs" or .filename == "probe/src/array_sort_regression.js" or
-                 .filename == "build/v8/smoke.py" or .filename == "build/v8/test_smoke.py")
-                and .status == "modified"))'
+          SOURCE_SHA="$source_sha" python -B build/v8/reuse.py
           echo "run_id=$STAGED_RUN_ID" >> "$GITHUB_OUTPUT"
       - name: Resolve and validate the exact V8 pin
         id: metadata
@@ -158,17 +152,8 @@ jobs:
         run: |
           sources='{}'
           if [[ -z "$STAGED" ]]; then
-            # Only manual builds of this exact commit can supply automatic hits.
-            runs="$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/rusty-v8-release.yml/runs?event=workflow_dispatch&head_sha=$(git rev-parse HEAD)&per_page=20" |
-              jq -r --arg repo "$GITHUB_REPOSITORY" --arg current "$GITHUB_RUN_ID" '
-                .workflow_runs[] | select(.head_repository.full_name == $repo and
-                  .status == "completed" and (.id | tostring) != $current) | .id')"
-            while read -r run; do
-              [[ "$run" =~ ^[0-9]+$ ]] || continue
-              artifacts="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run/artifacts?per_page=100")"
-              sources="$(jq -c --argjson found "$sources" --arg run "$run" '
-                [.artifacts[] | select(.expired == false) | {key: .name, value: $run}] | from_entries + $found' <<< "$artifacts")"
-            done <<< "$runs"
+            sources="$(python -B build/v8/reuse.py)"
+            echo "Staged candidates by artifact: $sources"
           fi
           targets="$(jq -ce --argjson arm "$ARM" --argjson sources "$sources" --arg staged "$STAGED" \
             --arg prefix "rusty-v8-$VERSION-" --arg probe "$PROBE" '

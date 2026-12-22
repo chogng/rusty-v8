@@ -1,81 +1,81 @@
 {
   "schemaVersion": 1,
   "runtime": "rusty-v8",
-  "version": "152.2.0",
+  "version": "158.1.0",
   "profile": "ptrcomp_sandbox_release",
   "source": {
-    "repository": "https://github.com/chogng/ash-rusty-v8",
-    "release": "rusty-v8-v152.2.0"
+    "repository": "https://github.com/chogng/rusty-v8",
+    "release": "rusty-v8-v158.1.0"
   },
   "artifacts": {
     "aarch64-apple-darwin": {
       "archive": {
         "name": "librusty_v8_ptrcomp_sandbox_release_aarch64-apple-darwin.a.gz",
-        "sha256": "ec9ffdd104a558e5f5295d0a59f89b660e58024a7eb7d0fdb882fc8345724a2c"
+        "sha256": "d648c0e54778ea19949d39b2da796bcf20b2fd1d50abc2dfa79c7cf512145775"
       },
       "binding": {
         "name": "src_binding_ptrcomp_sandbox_release_aarch64-apple-darwin.rs",
-        "sha256": "912f2aaa35802a9d5b8fe8f1a3da4b5df1f2e5ea2a39a0abc67bd21ce4d83083"
+        "sha256": "e92e502a038fb6ff7c85d709856304e50c526113826943160e740f279c8611dc"
       }
     },
     "aarch64-unknown-linux-gnu": {
       "archive": {
         "name": "librusty_v8_ptrcomp_sandbox_release_aarch64-unknown-linux-gnu.a.gz",
-        "sha256": "085c5db87ad1d79d292cd079a32895e7dda1c8d6afead5f49eac48022fb8c9d7"
+        "sha256": "298ae1d7b1158e5570eec34f15786b06305539271ebf45b0f37692a5541a4267"
       },
       "binding": {
         "name": "src_binding_ptrcomp_sandbox_release_aarch64-unknown-linux-gnu.rs",
-        "sha256": "de9a71ee1cb4b5ab12ab5bfe382eab023087693bcf874faa72bff6fef0c2d4d5"
+        "sha256": "647937dcc313b7b5ad5341e7008f39a2d6b9603a76ce0a8dd60037978420128b"
       }
     },
     "x86_64-unknown-linux-gnu": {
       "archive": {
         "name": "librusty_v8_ptrcomp_sandbox_release_x86_64-unknown-linux-gnu.a.gz",
-        "sha256": "b3b490f2aa809eda7f6ac727f851fb00ce8355be72827577cfaac28c7137dbcd"
+        "sha256": "5e7dbcaec10171faef44e9080fec36752f775c23abc0013e64049487a371a39d"
       },
       "binding": {
         "name": "src_binding_ptrcomp_sandbox_release_x86_64-unknown-linux-gnu.rs",
-        "sha256": "de9a71ee1cb4b5ab12ab5bfe382eab023087693bcf874faa72bff6fef0c2d4d5"
+        "sha256": "647937dcc313b7b5ad5341e7008f39a2d6b9603a76ce0a8dd60037978420128b"
       }
     },
     "aarch64-unknown-linux-musl": {
       "archive": {
         "name": "librusty_v8_ptrcomp_sandbox_release_aarch64-unknown-linux-musl.a.gz",
-        "sha256": "a88dd4dcac0721574da2cc6f46527aa073d48d6bd48fc9c0b35247cb4e2bc5e9"
+        "sha256": "fce0b22cfc1ab3fd21750147ffb60dcec84305cad68b5529423a5a8da61c0b1e"
       },
       "binding": {
         "name": "src_binding_ptrcomp_sandbox_release_aarch64-unknown-linux-musl.rs",
-        "sha256": "de9a71ee1cb4b5ab12ab5bfe382eab023087693bcf874faa72bff6fef0c2d4d5"
+        "sha256": "647937dcc313b7b5ad5341e7008f39a2d6b9603a76ce0a8dd60037978420128b"
       }
     },
     "x86_64-unknown-linux-musl": {
       "archive": {
         "name": "librusty_v8_ptrcomp_sandbox_release_x86_64-unknown-linux-musl.a.gz",
-        "sha256": "2f2679773a12576dc6b89b0f7d70e8190e5aea8a57f8f6364efaffdd1497d0e7"
+        "sha256": "aebd8a64599637d23afad3f015b3c28bfabf5356b240db16a4222567f19414d9"
       },
       "binding": {
         "name": "src_binding_ptrcomp_sandbox_release_x86_64-unknown-linux-musl.rs",
-        "sha256": "de9a71ee1cb4b5ab12ab5bfe382eab023087693bcf874faa72bff6fef0c2d4d5"
+        "sha256": "647937dcc313b7b5ad5341e7008f39a2d6b9603a76ce0a8dd60037978420128b"
       }
     },
     "aarch64-pc-windows-msvc": {
       "archive": {
         "name": "rusty_v8_ptrcomp_sandbox_release_aarch64-pc-windows-msvc.lib.gz",
-        "sha256": "c86363c3534e6754f509ab6aed2f8d4a6f1688b86db1c2e44437bc4f6334bbb3"
+        "sha256": "9a51977e90bd284adad086a13d5b926dcc5c5e764ee7d0037b7eaab538d898ee"
       },
       "binding": {
         "name": "src_binding_ptrcomp_sandbox_release_aarch64-pc-windows-msvc.rs",
-        "sha256": "572ed16ff09bb7944f4b35c659ff62dcd3faf43a0351e3f94f011e01b2f92a62"
+        "sha256": "248f88159eeecec425f802eb3481bb46fdd832f01caf600ce520bd7297317fd0"
       }
     },
     "x86_64-pc-windows-msvc": {
       "archive": {
         "name": "rusty_v8_ptrcomp_sandbox_release_x86_64-pc-windows-msvc.lib.gz",
-        "sha256": "431cca8c00fdb0c70401fcc783fa7227f6ba615887fde88478ba0c0a458605c4"
+        "sha256": "367a7ca5fe8080d2165c17acc1f5d46215ba7c440c1775bcb900dd71197900a6"
       },
       "binding": {
         "name": "src_binding_ptrcomp_sandbox_release_x86_64-pc-windows-msvc.rs",
-        "sha256": "572ed16ff09bb7944f4b35c659ff62dcd3faf43a0351e3f94f011e01b2f92a62"
+        "sha256": "248f88159eeecec425f802eb3481bb46fdd832f01caf600ce520bd7297317fd0"
       }
     }
   }

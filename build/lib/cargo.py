@@ -1,8 +1,9 @@
 import json
-from typing import Any, Dict, Mapping, Optional
+from collections.abc import Mapping
+from typing import Any
 
 
-def parse_cargo_message(line: str) -> Optional[Dict[str, Any]]:
+def parse_cargo_message(line: str) -> dict[str, Any] | None:
     try:
         message = json.loads(line)
     except (json.JSONDecodeError, TypeError):
@@ -11,8 +12,8 @@ def parse_cargo_message(line: str) -> Optional[Dict[str, Any]]:
 
 
 def cargo_artifact_executable(
-    message: Optional[Mapping[str, Any]], target_name: str, *, target_kind: str = "bin"
-) -> Optional[str]:
+    message: Mapping[str, Any] | None, target_name: str, *, target_kind: str = "bin"
+) -> str | None:
     if message is None or message.get("reason") != "compiler-artifact":
         return None
     target = message.get("target")

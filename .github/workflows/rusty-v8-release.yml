@@ -345,6 +345,8 @@ jobs:
           overwrite: true
 
   publish:
+    outputs:
+      lock_sha: ${{ steps.release.outputs.lock_sha }}
     needs: [ metadata, verify ]
     if: >-
       !cancelled() && github.event_name == 'push' && github.ref_type == 'tag' &&
@@ -361,6 +363,7 @@ jobs:
           name: rusty-v8-release-${{ needs.metadata.outputs.version }}
           path: dist
       - name: Publish immutable V8 dependency release
+        id: release
         env:
           GH_TOKEN: ${{ github.token }}
           RELEASE_TAG: ${{ needs.metadata.outputs.release_tag }}
@@ -370,3 +373,39 @@ jobs:
             --repo "$GITHUB_REPOSITORY" --verify-tag --prerelease --latest=false \
             --title "$RELEASE_TAG" \
             --notes "Sandbox-enabled rusty_v8 archive/binding pairs for the pinned crate version. runtime-lock.json is a candidate consumer lock; adopt it together with the Bazel input checksums."
+          echo "lock_sha=$(sha256sum dist/runtime-lock.json | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+
+  sync-lock:
+    needs: publish
+    if: "!cancelled() && needs.publish.result == 'success'"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: main
+          fetch-depth: 0
+      - name: Sync the published lock to main
+        env:
+          GH_TOKEN: ${{ github.token }}
+          LOCK_SHA: ${{ needs.publish.outputs.lock_sha }}
+        run: |
+          if ! git merge-base --is-ancestor "$GITHUB_SHA" HEAD ||
+             ! git diff --quiet "$GITHUB_SHA" HEAD -- upstream-source-lock.json; then
+            echo "::notice::Release is outside the current main source pin. Keeping its lock."
+            exit 0
+          fi
+          lock=third_party/v8/runtime-lock.json
+          gh release download "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" \
+            --pattern runtime-lock.json --output - > "$lock"
+          if [[ "$(sha256sum "$lock" | cut -d' ' -f1)" != "$LOCK_SHA" ]]; then
+            echo "::error::Published runtime lock differs from the verified release."
+            exit 1
+          fi
+          if git diff --quiet -- "$lock"; then exit 0; fi
+          git -c user.name='github-actions[bot]' \
+            -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
+            commit -m "chore(v8): sync $GITHUB_REF_NAME runtime lock" -- "$lock"
+          git push origin HEAD:main

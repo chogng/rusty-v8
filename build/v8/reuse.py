@@ -13,6 +13,9 @@ WORKFLOW = ".github/workflows/rusty-v8-release.yml"
 MODIFIED = {
     WORKFLOW,
     "README.md",
+    # Metadata validates the fixed profile, target set and filenames. Staging
+    # never consumes published URLs or digests.
+    "third_party/v8/runtime-lock.json",
     "probe/src/lib.rs",
     "probe/src/array_sort_regression.js",
     "build/v8/smoke.py",
@@ -50,18 +53,27 @@ def _recipe(action: str, target: str) -> str:
 
 
 @cache
-def compatible(sha: str, target: str = "") -> bool:
+def ancestor_changes(sha: str) -> list[str] | None:
     if not re.fullmatch("[0-9a-f]{40}", sha):
-        return False
+        return None
     if subprocess.run(
         ["git", "merge-base", "--is-ancestor", sha, "HEAD"], check=False
     ).returncode:
-        return False
+        return None
     changes = subprocess.check_output(
         ["git", "diff", "--no-renames", "--name-status", sha, "HEAD"], text=True
     )
-    for change in changes.splitlines():
+    return changes.splitlines()
+
+
+def compatible(sha: str, target: str = "", *, cross_branch: bool = False) -> bool:
+    changes = ancestor_changes(sha)
+    if changes is None:
+        return False
+    for change in changes:
         status, path = change.split("\t", 1)
+        if cross_branch and path == WORKFLOW:
+            return False
         if status == "D" and path == ".github/workflows/v8-source.yml":
             continue
         if status in {"A", "M"} and path == "build/v8/reuse.py":
@@ -88,13 +100,31 @@ def api(path):
     return json.loads(subprocess.check_output(["gh", "api", path]))
 
 
+def candidate_runs(base, branch, sha):
+    # Keep the full same-branch window. Only query other branches on a miss.
+    filters = (
+        [{"branch": branch}, {"status": "success"}] if branch else [{"head_sha": sha}]
+    )
+    for params in filters:
+        cross_branch = "status" in params
+        query = urlencode(dict(event="workflow_dispatch", per_page=20, **params))
+        runs = api(f"{base}/workflows/rusty-v8-release.yml/runs?{query}")
+        for run in runs["workflow_runs"]:
+            if not branch:
+                if run["head_sha"] != sha:
+                    continue
+            elif not cross_branch:
+                if run["head_branch"] != branch:
+                    continue
+            elif run["head_branch"] == branch or run["conclusion"] != "success":
+                continue
+            yield run, cross_branch
+
+
 def sources(repo, branch, sha, current, names):
     base = f"repos/{repo}/actions"
-    filters = {"branch": branch} if branch else {"head_sha": sha}
-    query = urlencode(dict(event="workflow_dispatch", per_page=20, **filters))
-    runs = api(f"{base}/workflows/rusty-v8-release.yml/runs?{query}")
     found = {}
-    for run in runs["workflow_runs"]:
+    for run, cross_branch in candidate_runs(base, branch, sha):
         run_id = str(run["id"])
         if (
             run_id == current
@@ -104,15 +134,21 @@ def sources(repo, branch, sha, current, names):
             or (run["head_repository"] or {}).get("full_name") != repo
         ):
             continue
-        if run["head_sha"] != sha and not (branch and run["head_branch"] == branch):
+        eligible = {
+            name
+            for name, target in names.items()
+            if name not in found
+            and (
+                run["head_sha"] == sha
+                or compatible(run["head_sha"], target, cross_branch=cross_branch)
+            )
+        }
+        if not eligible:
             continue
         artifacts = api(f"{base}/runs/{run_id}/artifacts?per_page=100")
         for artifact in artifacts["artifacts"]:
             name = artifact["name"]
-            if artifact["expired"] or name not in names or name in found:
-                continue
-            target = names[name]
-            if run["head_sha"] == sha or compatible(run["head_sha"], target):
+            if not artifact["expired"] and name in eligible:
                 found[name] = run_id
         if len(found) == len(names):
             break

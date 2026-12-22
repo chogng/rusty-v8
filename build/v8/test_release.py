@@ -27,7 +27,14 @@ from build.v8.release import (
     verify_release,
     verify_staged,
 )
-from build.v8.reuse import WORKFLOW, _producer, _recipe, compatible, sources
+from build.v8.reuse import (
+    WORKFLOW,
+    _producer,
+    _recipe,
+    ancestor_changes,
+    compatible,
+    sources,
+)
 
 
 class StagedReuseTests(unittest.TestCase):
@@ -70,22 +77,33 @@ class StagedReuseTests(unittest.TestCase):
                     "-qm",
                     "test",
                 )
-                compatible.cache_clear()
+                ancestor_changes.cache_clear()
                 return git("rev-parse", "HEAD")
 
-            self.addCleanup(compatible.cache_clear)
+            self.addCleanup(ancestor_changes.cache_clear)
             git("init", "-q")
             Path("README.md").write_text("before")
+            workflow = Path(WORKFLOW)
+            workflow.parent.mkdir(parents=True)
+            workflow.write_text("before")
+            lock = Path("third_party/v8/runtime-lock.json")
+            lock.parent.mkdir(parents=True)
+            lock.write_text("previous")
             base = commit()
+            lock.write_text("published")
             Path("README.md").write_text("after")
             consumer = commit()
+            self.assertTrue(compatible(base, cross_branch=True))
+            workflow.write_text("after")
+            commit()
             self.assertTrue(compatible(base))
+            self.assertFalse(compatible(base, cross_branch=True))
             Path("upstream-source-lock.json").write_text("new pin")
             producer = commit()
             self.assertFalse(compatible(base))
             self.assertTrue(compatible(producer))
             git("checkout", "-q", consumer)
-            compatible.cache_clear()
+            ancestor_changes.cache_clear()
             self.assertFalse(compatible(producer))
 
     @patch("build.v8.reuse.api")
@@ -127,6 +145,44 @@ class StagedReuseTests(unittest.TestCase):
             {"mac": "3", "gnu": "2"},
         )
         self.assertEqual(api.call_count, 3)
+
+    @patch("build.v8.reuse.api")
+    @patch("build.v8.reuse.compatible")
+    def test_cross_branch_only_fills_missing_targets_from_successful_ancestors(
+        self, check, api
+    ):
+        run = {
+            "status": "completed",
+            "conclusion": "success",
+            "event": "workflow_dispatch",
+            "path": WORKFLOW,
+            "head_repository": {"full_name": "owner/repo"},
+            "head_branch": "merged",
+            "head_sha": "ancestor",
+        }
+        mac = {"name": "mac", "expired": False}
+        gnu = {"name": "gnu", "expired": False}
+        api.side_effect = [
+            {"workflow_runs": [dict(run, id=6, head_branch="main", head_sha="new")]},
+            {"artifacts": [mac]},
+            {
+                "workflow_runs": [
+                    dict(run, id=5, head_repository={"full_name": "fork/repo"}),
+                    dict(run, id=4, conclusion="failure"),
+                    dict(run, id=3, head_sha="unmerged"),
+                    dict(run, id=2),
+                ]
+            },
+            {"artifacts": [mac, gnu]},
+        ]
+        check.side_effect = [False, True]
+        self.assertEqual(
+            sources("owner/repo", "main", "new", "7", {"gnu": "gnu", "mac": "mac"}),
+            {"mac": "6", "gnu": "2"},
+        )
+        self.assertIn("status=success", api.call_args_list[2].args[0])
+        self.assertIn("/runs/2/artifacts", api.call_args.args[0])
+        check.assert_called_with("ancestor", "gnu", cross_branch=True)
 
     @patch("build.v8.reuse.api")
     def test_tag_never_uses_an_ancestor(self, api):
@@ -454,7 +510,7 @@ class V8ReleaseTests(unittest.TestCase):
                 with self.assertRaisesRegex(
                     ValueError, "Invalid compression provenance"
                 ):
-                    verify_release(self.dist, "chogng/ash", self.root)
+                    verify_release(self.dist, "chogng/rusty-v8", self.root)
         self.assertFalse((self.dist / "runtime-lock.json").exists())
 
     def test_stage_rejects_incorrect_features_and_missing_or_empty_outputs(self):
@@ -496,13 +552,15 @@ class V8ReleaseTests(unittest.TestCase):
         lock.write_text(json.dumps(published))
         before = lock.read_bytes()
         self.stage_all()
-        candidate = verify_release(self.dist, "chogng/ash", self.root)
+        candidate = verify_release(self.dist, "chogng/rusty-v8", self.root)
         pairs = load_v8_lock(candidate)
         self.assertEqual(set(BUILD_TARGETS), set(pairs))
         for pair in pairs.values():
             self.assertEqual(pair.version, self.version)
             self.assertTrue(
-                pair.archive.url.startswith("https://github.com/chogng/ash/releases/")
+                pair.archive.url.startswith(
+                    "https://github.com/chogng/rusty-v8/releases/"
+                )
             )
         self.assertEqual(4 * len(pairs) + 1, len(list(self.dist.iterdir())))
         self.assertEqual(before, lock.read_bytes())
@@ -540,7 +598,7 @@ class V8ReleaseTests(unittest.TestCase):
 
     def test_verify_checks_existing_candidate_and_release_assets(self):
         self.stage_all()
-        repository = "chogng/ash-rusty-v8"
+        repository = "chogng/rusty-v8"
         with self.assertRaisesRegex(ValueError, "exactly one"):
             verify_release(self.dist, repository, self.root, check_lock=True)
 
@@ -567,21 +625,21 @@ class V8ReleaseTests(unittest.TestCase):
         original = path.read_bytes()
         path.unlink()
         with self.assertRaisesRegex(ValueError, "exactly one"):
-            verify_release(self.dist, "chogng/ash", self.root)
+            verify_release(self.dist, "chogng/rusty-v8", self.root)
         path.write_bytes(original)
         extra = self.dist / "extra.txt"
         extra.write_text("unexpected")
         with self.assertRaisesRegex(ValueError, "exactly one"):
-            verify_release(self.dist, "chogng/ash", self.root)
+            verify_release(self.dist, "chogng/rusty-v8", self.root)
         extra.unlink()
         path.write_text("corrupt binding")
         with self.assertRaisesRegex(ValueError, "Invalid release checksum"):
-            verify_release(self.dist, "chogng/ash", self.root)
+            verify_release(self.dist, "chogng/rusty-v8", self.root)
         path.write_bytes(original)
         checksum = self.dist / checksum_name(target)
         checksum.write_text(checksum.read_text() + "0" * 64 + "  extra.txt\n")
         with self.assertRaisesRegex(ValueError, "Invalid release checksum"):
-            verify_release(self.dist, "chogng/ash", self.root)
+            verify_release(self.dist, "chogng/rusty-v8", self.root)
         self.assertFalse((self.dist / "runtime-lock.json").exists())
 
     def test_verify_rejects_wrong_source_provenance(self):
@@ -592,7 +650,7 @@ class V8ReleaseTests(unittest.TestCase):
         provenance["source"]["revision"] = "0" * 40
         path.write_text(json.dumps(provenance))
         with self.assertRaisesRegex(ValueError, "Invalid source provenance"):
-            verify_release(self.dist, "chogng/ash", self.root)
+            verify_release(self.dist, "chogng/rusty-v8", self.root)
 
     def test_verify_checks_gn_target_and_musl_inputs(self):
         self.stage_all()
@@ -612,7 +670,7 @@ class V8ReleaseTests(unittest.TestCase):
             with self.subTest(key=key, error=error):
                 path.write_text(json.dumps({**original, key: value}))
                 with self.assertRaisesRegex(ValueError, error):
-                    verify_release(self.dist, "chogng/ash-rusty-v8", self.root)
+                    verify_release(self.dist, "chogng/rusty-v8", self.root)
 
     def test_stage_rejects_mismatched_compiler_and_libclang(self):
         target = "x86_64-pc-windows-msvc"

@@ -19,20 +19,16 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 
-from build.download.artifacts import publish, sha256, temporary_file  # noqa: E402
-from build.lib.v8 import LockedFile, V8ArtifactPair, load_v8_lock, materialize  # noqa: E402
-
-PROFILE = "ptrcomp_sandbox_release"
-# ARM64 Linux and Windows producers cross-link their probes on x64.
-BUILD_TARGETS = {
-    "aarch64-apple-darwin": ("macos-26", "run"),
-    "aarch64-unknown-linux-gnu": ("ubuntu-24.04", "link"),
-    "x86_64-unknown-linux-gnu": ("ubuntu-24.04", "run"),
-    "aarch64-unknown-linux-musl": ("ubuntu-24.04", "link"),
-    "x86_64-unknown-linux-musl": ("ubuntu-24.04", "run"),
-    "aarch64-pc-windows-msvc": ("windows-2022", "link"),
-    "x86_64-pc-windows-msvc": ("windows-2022", "run"),
-}
+from build.download.artifacts import publish, sha256, temporary_file
+from build.lib.v8 import (
+    BUILD_TARGETS,
+    LockedFile,
+    V8ArtifactPair,
+    artifact_stem,
+    load_v8_lock,
+    materialize,
+    tag_for_version,
+)
 
 CROSS_SMOKE_RUNNERS = {
     "aarch64-unknown-linux-gnu": "ubuntu-24.04-arm",
@@ -91,8 +87,7 @@ def source_lock(root: Path = ROOT) -> dict:
 
 
 def release_metadata(root: Path = ROOT, tag: str | None = None) -> dict[str, str]:
-    lock = json.loads((root / "third_party/v8/runtime-lock.json").read_text())
-    pairs = load_v8_lock(root / "third_party/v8/runtime-lock.json")
+    load_v8_lock(root / "third_party/v8/runtime-lock.json")
     # The last published lock supplies target names only. Never reuse its digests.
     source = source_lock(root)
     version = source["version"]
@@ -102,17 +97,14 @@ def release_metadata(root: Path = ROOT, tag: str | None = None) -> dict[str, str
     if (
         manifest["workspace"]["dependencies"]["v8"] != f"={version}"
         or versions != {version}
-        or lock["profile"] != PROFILE
         or not re.fullmatch(r"\d+\.\d+\.\d+", version)
     ):
         raise ValueError("V8 manifest, Cargo lock and sandbox artifact lock must agree")
-    if pairs.keys() != BUILD_TARGETS.keys():
-        raise ValueError("V8 release runners must cover every locked target")
     if CROSS_SMOKE_RUNNERS.keys() != {
         target for target, (_, smoke) in BUILD_TARGETS.items() if smoke == "link"
     }:
         raise ValueError("Every cross-linked V8 probe needs a native runner")
-    release_tag = f"rusty-v8-v{version}"
+    release_tag = tag_for_version(version)
     if tag is not None and tag != release_tag:
         raise ValueError(f"Tag {tag} does not match {release_tag}")
     return {
@@ -228,11 +220,11 @@ def upstream_toolchain(upstream: Path, version: str, root: Path = ROOT) -> str:
 
 
 def checksum_name(target: str) -> str:
-    return f"rusty_v8_{PROFILE}_{target}.sha256"
+    return f"{artifact_stem(target)}.sha256"
 
 
 def provenance_name(target: str) -> str:
-    return f"rusty_v8_{PROFILE}_{target}.build.json"
+    return f"{artifact_stem(target)}.build.json"
 
 
 def prepare_musl_sysroot(target: str, output: Path, root: Path = ROOT) -> None:
@@ -455,8 +447,7 @@ def verify_pair(
             raise ValueError(f"Missing or empty release asset: {path}")
     digests = [sha256(path) for path in paths]
     checksum = "".join(
-        f"{digest}  {path.name}\n"
-        for path, digest in zip(paths, digests, strict=True)
+        f"{digest}  {path.name}\n" for path, digest in zip(paths, digests, strict=True)
     )
     if (artifacts / checksum_name(target)).read_text() != checksum:
         raise ValueError(f"Invalid release checksum for {target}")
@@ -479,7 +470,10 @@ def verify_pair(
 def verify_staged(artifacts: Path, target: str, root: Path = ROOT) -> None:
     pair = load_v8_lock(root / "third_party/v8/runtime-lock.json")[target]
     expected = {
-        pair.archive.name, pair.binding.name, checksum_name(target), provenance_name(target)
+        pair.archive.name,
+        pair.binding.name,
+        checksum_name(target),
+        provenance_name(target),
     }
     if {path.name for path in artifacts.iterdir()} != expected:
         raise ValueError(f"Incomplete or unexpected staged files for {target}")

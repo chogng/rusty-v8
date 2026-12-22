@@ -19,15 +19,15 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 
-from build.download.artifacts import (  # noqa: E402
+from build.download.artifacts import (
     download_and_verify,
     sha256,
     temporary_file,
 )
-from build.lib.cargo import cargo_artifact_executable, parse_cargo_message  # noqa: E402
-from build.lib.file_lock import exclusive_lock  # noqa: E402
-from build.lib.v8 import LockedFile, load_v8_lock  # noqa: E402
-from build.v8.release import BAZEL_PLATFORMS, checksum_name, source_lock  # noqa: E402
+from build.lib.cargo import cargo_artifact_executable, parse_cargo_message
+from build.lib.file_lock import exclusive_lock
+from build.lib.v8 import LockedFile, load_v8_lock
+from build.v8.release import BAZEL_PLATFORMS, checksum_name, source_lock
 
 
 def toolchain_digest(directory: Path) -> str:

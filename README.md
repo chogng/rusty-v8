@@ -18,10 +18,11 @@ the standalone probe. Both consumers resolve the v8 crate from Cargo.lock.
 The source pin is **158.1.0** (V8 **15.8.62.23**). The engine includes the
 mixed-elements sort fix. The optimized sort regression runs on every native target.
 
-The checked-in runtime lock describes the last published pairs. The producer
-uses their target names and profile to stage new files. Only the complete
-verified matrix generates a new consumer lock. Bazel smoke tests require
-the staged inputs and cannot fall back to an older download.
+[build/lib/v8.py](build/lib/v8.py) defines the target list, runner selection,
+sandbox profile and file names. The producer checks the
+[runtime lock](third_party/v8/runtime-lock.json) against these definitions.
+Only a complete verified matrix generates a new lock. Bazel smoke tests
+require staged inputs and cannot fall back to an older download.
 
 ## Validation and publication
 
@@ -29,8 +30,11 @@ the staged inputs and cannot fall back to an older download.
 - Run `rusty-v8-release` manually before adopting a new engine or build recipe.
   It checks all seven targets without publishing. Each target can restore its
   own archive and bindings from the last 20 manual runs on the branch.
-  Completed runs on ancestor commits qualify when only approved documentation,
-  orchestration or consumer files changed. Target-specific compiler steps
+  For missing pairs, the workflow also checks the 20 most recent successful
+  manual runs in this repository. A run from another branch must use the
+  same release workflow and its commit must be an ancestor of the current
+  commit. Documentation, published lock updates and approved consumer edits
+  preserve reuse. Target-specific compiler steps
   invalidate the affected target. Shared build changes invalidate all targets.
   The current validator checks the recorded GN arguments on every restore.
   Tags still require the exact commit.
@@ -48,6 +52,10 @@ the staged inputs and cannot fall back to an older download.
   candidate lock before publication. If no artifact passes those checks, it
   builds and tests all seven targets. It publishes an immutable prerelease
   without changing `latest`.
+- After publication, the workflow compares the downloaded lock with the
+  verified candidate and commits only the lock to `main`. It skips releases
+  outside the history of `main` or with a different source pin. If a concurrent
+  push prevents a fast-forward, rerun the failed `sync-lock` job.
 
 The shared build action checks out the pinned Git revision with recursive
 submodules. The crates.io package omits required GN inputs, including ICU data

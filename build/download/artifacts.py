@@ -12,9 +12,10 @@ import tarfile
 import tempfile
 import time
 import zipfile
+from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
-from typing import Iterator, Protocol
+from typing import Protocol
 from urllib.error import URLError
 from urllib.request import Request, urlopen
 

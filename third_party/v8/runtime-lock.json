@@ -18,16 +18,6 @@
         "sha256": "912f2aaa35802a9d5b8fe8f1a3da4b5df1f2e5ea2a39a0abc67bd21ce4d83083"
       }
     },
-    "x86_64-apple-darwin": {
-      "archive": {
-        "name": "librusty_v8_ptrcomp_sandbox_release_x86_64-apple-darwin.a.gz",
-        "sha256": "9b691ee8554a9e8799584fa6b4d44bfb81beb76f659a0fb0c602056080072b6d"
-      },
-      "binding": {
-        "name": "src_binding_ptrcomp_sandbox_release_x86_64-apple-darwin.rs",
-        "sha256": "912f2aaa35802a9d5b8fe8f1a3da4b5df1f2e5ea2a39a0abc67bd21ce4d83083"
-      }
-    },
     "aarch64-unknown-linux-gnu": {
       "archive": {
         "name": "librusty_v8_ptrcomp_sandbox_release_aarch64-unknown-linux-gnu.a.gz",

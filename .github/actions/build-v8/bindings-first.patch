@@ -1,0 +1,21 @@
+--- a/build.rs
++++ b/build.rs
+@@ -70,4 +70,5 @@
+     "RUSTY_V8_ARCHIVE_SHA256",
+     "RUSTY_V8_BINDGEN_RESOURCE_DIR",
++    "RUSTY_V8_BINDINGS_ONLY",
+     "RUSTY_V8_GLIBC_PREFIX",
+     "RUSTY_V8_MIRROR",
+@@ -145,3 +146,2 @@
+     build_v8(is_asan);
+-    build_binding();
+
+@@ -695,4 +695,8 @@
+   if env_bool("PRINT_GN_ARGS") {
+     print_gn_args(&gn_out);
++  }
++  build_binding();
++  if env_bool("RUSTY_V8_BINDINGS_ONLY") {
++    return;
+   }
+   build("rusty_v8", None);

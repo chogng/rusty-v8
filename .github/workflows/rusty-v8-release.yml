@@ -1,23 +1,42 @@
 name: rusty-v8-release
 
 on:
+  pull_request:
   push:
+    branches: [ main ]
     tags: [ "rusty-v8-v*.*.*" ]
   # Manual runs validate the source build without creating a release.
   workflow_dispatch:
     inputs:
       staged_run_id:
-        description: Reuse the staged pairs from a completed run on this branch
+        description: Reuse staged pairs from a run on this branch
         required: false
         type: string
+      probe_target:
+        description: Check one native target from source or from a specified staged run
+        required: false
+        type: string
+      bindings_target:
+        description: Generate bindings for one Linux target without compiling the V8 archive
+        type: choice
+        default: full
+        options:
+          - full
+          - x86_64-unknown-linux-gnu
+          - aarch64-unknown-linux-gnu
+          - x86_64-unknown-linux-musl
+          - aarch64-unknown-linux-musl
 
 permissions:
   actions: read
   contents: read
 
 concurrency:
-  group: rusty-v8-release-${{ github.ref }}
-  cancel-in-progress: false
+  group: >-
+    rusty-v8-${{ github.event_name }}-${{ github.ref }}${{
+    inputs.bindings_target != 'full' && inputs.bindings_target && format('-bindings-{0}', inputs.bindings_target) ||
+    inputs.probe_target && format('-probe-{0}', inputs.probe_target) || '' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
   CARGO_NET_GIT_FETCH_WITH_CLI: "true"
@@ -31,244 +50,275 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     outputs:
+      staged_run_id: ${{ steps.staged.outputs.run_id }}
+      reused_run_id: ${{ steps.reuse.outputs.run_id }}
       version: ${{ steps.metadata.outputs.version }}
       source_revision: ${{ steps.metadata.outputs.source_revision }}
       release_tag: ${{ steps.metadata.outputs.release_tag }}
-      matrix: ${{ steps.metadata.outputs.matrix }}
-      cross_smoke_matrix: ${{ steps.metadata.outputs.cross_smoke_matrix }}
+      plan: ${{ steps.plan.outputs.targets }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           ref: ${{ github.sha }}
+          fetch-depth: ${{ github.event_name == 'workflow_dispatch' && '0' || '1' }}
           persist-credentials: false
 
       - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
         with:
-          python-version: "3.12"
+          python-version-file: .python-version
       - name: Test standalone release contracts
         run: python -B -m unittest -v build.v8.test_release build.v8.test_smoke
-      - name: Verify the source of resumed artifacts
-        if: inputs.staged_run_id != ''
+      - name: Select staged inputs for native verification
+        id: staged
+        if: github.event_name == 'workflow_dispatch' && (!inputs.bindings_target || inputs.bindings_target == 'full')
         env:
           GH_TOKEN: ${{ github.token }}
           STAGED_RUN_ID: ${{ inputs.staged_run_id }}
+          PROBE_TARGET: ${{ inputs.probe_target }}
         run: |
+          if [[ -z "$STAGED_RUN_ID" ]]; then
+            # The musl Bazel check also requires a staged GNU host pair.
+            [[ "$PROBE_TARGET" != x86_64-unknown-linux-musl ]] || { echo 'musl probe requires staged inputs'; exit 1; }
+            exit 0
+          fi
           [[ "$STAGED_RUN_ID" =~ ^[0-9]+$ ]]
           source_sha="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$STAGED_RUN_ID" |
-            jq -er --arg repo "$GITHUB_REPOSITORY" --arg branch "$GITHUB_REF_NAME" '
+            jq -er --arg repo "$GITHUB_REPOSITORY" --arg branch "$GITHUB_REF_NAME" --arg probe "$PROBE_TARGET" '
               select(.path == ".github/workflows/rusty-v8-release.yml"
-                and .event == "workflow_dispatch" and .status == "completed"
+                and .event == "workflow_dispatch"
+                and (.status == "completed" or ($probe != "" and .status == "in_progress"))
                 and .head_repository.full_name == $repo and .head_branch == $branch)
               | .head_sha | select(test("^[0-9a-f]{40}$"))')"
-          gh api "repos/$GITHUB_REPOSITORY/compare/$source_sha...$GITHUB_SHA" |
-            jq -e '(.status == "ahead" or .status == "identical") and
-              (.files | type == "array" and all(.[];
-                .filename == ".github/workflows/rusty-v8-release.yml" and .status == "modified"))'
+          SOURCE_SHA="$source_sha" python -B build/v8/reuse.py
+          echo "run_id=$STAGED_RUN_ID" >> "$GITHUB_OUTPUT"
       - name: Resolve and validate the exact V8 pin
         id: metadata
         env:
-          EVENT_NAME: ${{ github.event_name }}
           REF_NAME: ${{ github.ref_name }}
         run: |
           args=(metadata --github-output "$GITHUB_OUTPUT")
-          if [ "$EVENT_NAME" = push ]; then args+=(--tag "$REF_NAME"); fi
+          if [ "$GITHUB_REF_TYPE" = tag ]; then args+=(--tag "$REF_NAME"); fi
           python3 -B build/v8/release.py "${args[@]}"
 
-  build:
-    name: Sandbox / ${{ matrix.target }}
-    needs: metadata
-    runs-on: ${{ matrix.runner }}
-    timeout-minutes: 240
-    strategy:
-      fail-fast: false
-      matrix: ${{ fromJSON(needs.metadata.outputs.matrix) }}
-    env:
-      TARGET: ${{ matrix.target }}
-      SCCACHE_GHA_ENABLED: "true"
-      SCCACHE_IDLE_TIMEOUT: "0"
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
-          ref: ${{ github.sha }}
-          persist-credentials: false
-      - name: Enable upstream Windows symlinks
-        if: runner.os == 'Windows' && inputs.staged_run_id == ''
-        run: git config --global core.symlinks true
-      - name: Check out matching rusty_v8 source
-        if: runner.os == 'Windows' && inputs.staged_run_id == ''
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
-          repository: denoland/rusty_v8
-          ref: ${{ needs.metadata.outputs.source_revision }}
-          path: upstream-rusty-v8
-          submodules: recursive
-          persist-credentials: false
-      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
-        with:
-          python-version: "3.12"
-      - name: Set up compiler cache
-        if: runner.os == 'Windows' && inputs.staged_run_id == ''
-        uses: mozilla-actions/sccache-action@fc920bf0ec8de6ee65d409111f7ec508035751ba
-        with:
-          version: v0.16.0
-      - name: Apply pinned V8 source backport
-        if: runner.os == 'Windows' && inputs.staged_run_id == ''
-        run: |
-          patch="$GITHUB_WORKSPACE/third_party/v8/patches/v8_array_sort_elements_kind.patch"
-          git -C upstream-rusty-v8/v8 apply --check -p3 "$patch"
-          git -C upstream-rusty-v8/v8 apply -p3 "$patch"
-      - name: Resolve upstream build toolchain
-        if: runner.os == 'Windows' && inputs.staged_run_id == ''
-        id: upstream
-        run: |
-          python -B build/v8/release.py windows-tools --upstream upstream-rusty-v8
-          python -B build/v8/release.py upstream-toolchain --upstream upstream-rusty-v8 --github-output "$GITHUB_OUTPUT"
-      - name: Install upstream toolchain and target
-        if: runner.os == 'Windows' && inputs.staged_run_id == ''
+      - name: Restore a verified release for this commit
+        id: reuse
+        if: github.event_name == 'push' && github.ref_type == 'tag'
         env:
-          UPSTREAM_TOOLCHAIN: ${{ steps.upstream.outputs.toolchain }}
+          GH_TOKEN: ${{ github.token }}
+          ARTIFACT_NAME: rusty-v8-release-${{ steps.metadata.outputs.version }}
         run: |
-          rustup toolchain install "$UPSTREAM_TOOLCHAIN" --profile minimal --no-self-update
-          rustup target add --toolchain "$UPSTREAM_TOOLCHAIN" "$TARGET"
-      - name: Install Linux Cargo smoke dependencies
-        if: runner.os == 'Linux'
-        run: |
-          sudo apt-get update
-          sudo apt-get install --yes --no-install-recommends build-essential pkg-config
-          if [ "$TARGET" = aarch64-unknown-linux-gnu ]; then
-            sudo apt-get install --yes --no-install-recommends gcc-aarch64-linux-gnu libc6-dev-arm64-cross
-            echo "CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER=aarch64-linux-gnu-gcc" >> "$GITHUB_ENV"
-          fi
-      - name: Build Windows sandbox archive and binding from source
-        if: runner.os == 'Windows' && inputs.staged_run_id == ''
-        working-directory: upstream-rusty-v8
-        env:
-          UPSTREAM_TOOLCHAIN: ${{ steps.upstream.outputs.toolchain }}
-          V8_FROM_SOURCE: "1"
-          # Keep upstream outputs separate from the probe's Cargo target directory.
-          CARGO_TARGET_DIR: ${{ github.workspace }}/upstream-rusty-v8/target
-        run: |
-          # Let rusty_v8 fetch its source-pinned compiler and matching libclang.
-          unset CLANG_BASE_PATH LIBCLANG_PATH BINDGEN_EXTRA_CLANG_ARGS DISABLE_CLANG
-          export GN_ARGS="v8_enable_partition_alloc=false"
-          cargo "+$UPSTREAM_TOOLCHAIN" build --locked --release --target "$TARGET" --features v8_enable_sandbox
-      - name: Set up Bazel source producer and consumer
-        if: runner.os != 'Windows'
-        uses: bazel-contrib/setup-bazel@c5acdfb288317d0b5c0bbd7a396a3dc868bb0f86
-        with:
-          bazelisk-cache: true
-          disk-cache: v8-source-${{ matrix.target }}
-          repository-cache: true
-      - name: Build and stage archive, binding and checksums
-        if: inputs.staged_run_id == ''
-        run: |
-          if [ "$RUNNER_OS" = Windows ]; then
-            python -B build/v8/release.py stage --upstream upstream-rusty-v8 --target "$TARGET" --output "dist/$TARGET"
-          else
-            python -B build/v8/release.py bazel-stage --target "$TARGET" --output "dist/$TARGET"
-          fi
-      - name: Download the staged pair from the previous run
-        if: inputs.staged_run_id != ''
-        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
-        with:
-          name: rusty-v8-${{ needs.metadata.outputs.version }}-${{ matrix.target }}
-          path: dist/${{ matrix.target }}
-          github-token: ${{ github.token }}
-          run-id: ${{ inputs.staged_run_id }}
-      # Preserve the exact source inputs even when a consumer fails. Release
-      # aggregation still requires this job's later consumer checks to pass.
-      - name: Upload staged target inputs
+          workflow="repos/$GITHUB_REPOSITORY/actions/workflows/rusty-v8-release.yml"
+          commit="$(git rev-parse HEAD)"
+          run_ids="$(gh api --paginate "$workflow/runs?event=workflow_dispatch&status=success&head_sha=$commit" |
+            jq -r --arg repo "$GITHUB_REPOSITORY" --arg sha "$commit" '
+              .workflow_runs[] | select(.head_repository.full_name == $repo
+                and .path == ".github/workflows/rusty-v8-release.yml" and .head_sha == $sha
+                and .event == "workflow_dispatch" and .conclusion == "success") | .id')"
+          while IFS= read -r run_id; do
+            [[ "$run_id" =~ ^[0-9]+$ ]] || continue
+            candidate="$(mktemp -d "$RUNNER_TEMP/v8-release.XXXXXX")"
+            if gh run download "$run_id" --repo "$GITHUB_REPOSITORY" --name "$ARTIFACT_NAME" --dir "$candidate" &&
+              python3 -B build/v8/release.py verify --artifacts "$candidate" --repository "$GITHUB_REPOSITORY" --check-lock; then
+              echo "run_id=$run_id" >> "$GITHUB_OUTPUT"
+              echo "path=$candidate" >> "$GITHUB_OUTPUT"
+              echo "Reusing the verified release from run $run_id"
+              exit 0
+            fi
+            rm -rf -- "$candidate"
+          done <<< "$run_ids"
+          echo 'No verified release available for this commit. Building and testing all targets.'
+      - name: Upload the verified release for publication
+        if: steps.reuse.outputs.run_id != ''
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: rusty-v8-${{ needs.metadata.outputs.version }}-${{ matrix.target }}
-          path: dist/${{ matrix.target }}/*
+          name: rusty-v8-release-${{ steps.metadata.outputs.version }}
+          path: ${{ steps.reuse.outputs.path }}/*
           if-no-files-found: error
           compression-level: 0
-          # A retried job replaces only its validation inputs in this run.
           overwrite: true
-      - name: Install standalone probe target
-        run: rustup target add "$TARGET"
-      - name: Prepare checksum-pinned musl linker
-        if: endsWith(matrix.target, '-linux-musl')
-        run: python -B build/v8/smoke.py musl-linker --target "$TARGET" --output "$RUNNER_TEMP/v8-musl-linker" --github-env
-          "$GITHUB_ENV"
-      - name: Select the verified Cargo inputs
-        if: matrix.smoke == 'run'
-        run: python -B build/v8/smoke.py pair --target "$TARGET" --artifacts "dist/$TARGET" --github-env "$GITHUB_ENV"
-      - name: Execute the staged sandboxed engine
-        if: matrix.smoke == 'run'
-        run: |
-          python -B build/v8/smoke.py cargo-test --target "$TARGET" --artifacts "dist/$TARGET"
-      - name: Cross-link the staged pair with the standalone probe
-        if: matrix.smoke == 'link'
-        run: python -B build/v8/smoke.py cargo-probe --target "$TARGET" --artifacts "dist/$TARGET" --output "probes/$TARGET"
-      - name: Upload cross-linked probe
-        if: matrix.smoke == 'link'
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        with:
-          name: v8-probe-${{ matrix.target }}
-          path: probes/${{ matrix.target }}/*
-          if-no-files-found: error
-          overwrite: true
-      - name: Verify staged pair through the Bazel consumer
-        if: runner.os != 'Windows'
-        env:
-          SMOKE: ${{ matrix.smoke }}
-        run: |
-          args=(bazel --target "$TARGET" --artifacts "dist/$TARGET" --output "$RUNNER_TEMP/v8-bazel-inputs")
-          if [ "$SMOKE" = link ]; then args+=(--link-only); fi
-          python -B build/v8/smoke.py "${args[@]}"
 
-  test-arm:
-    name: Execute sandbox / ${{ matrix.target }}
-    needs: [ metadata, build ]
-    runs-on: ${{ matrix.runner }}
-    timeout-minutes: 60
-    strategy:
-      fail-fast: false
-      matrix: ${{ fromJSON(needs.metadata.outputs.cross_smoke_matrix) }}
-    env:
-      TARGET: ${{ matrix.target }}
-    steps:
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
-        with:
-          name: v8-probe-${{ matrix.target }}
-          path: probe
-      - name: Execute the cross-linked Ash probe on ARM64
+      - name: Plan independent builds and find reusable pairs
+        id: plan
+        if: >-
+          (github.event_name == 'workflow_dispatch' || github.ref_type == 'tag') &&
+          (!inputs.bindings_target || inputs.bindings_target == 'full') && steps.reuse.outputs.run_id == ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          STAGED: ${{ steps.staged.outputs.run_id }}
+          PROBE: ${{ inputs.probe_target }}
+          MATRIX: ${{ steps.metadata.outputs.matrix }}
+          ARM: ${{ steps.metadata.outputs.cross_smoke_matrix }}
+          VERSION: ${{ steps.metadata.outputs.version }}
         run: |
-          if [ "$RUNNER_OS" = Windows ]; then
-            probe/v8-probe.exe --test-threads=1
-          else
-            chmod +x probe/v8-probe
-            probe/v8-probe --test-threads=1
+          sources='{}'
+          if [[ -z "$STAGED" ]]; then
+            sources="$(python -B build/v8/reuse.py)"
+            echo "Staged candidates by artifact: $sources"
           fi
+          targets="$(jq -ce --argjson arm "$ARM" --argjson sources "$sources" --arg staged "$STAGED" \
+            --arg prefix "rusty-v8-$VERSION-" --arg probe "$PROBE" '
+            [.include[] | select($probe == "" or (.target == $probe and .smoke == "run"))
+             | .target as $t | {key: $t, value: {
+               runner, arm: ([$arm.include[] | select(.target == $t) | .runner][0] // ""),
+               source: (if $staged != "" then $staged else $sources[$prefix + $t] // "" end)
+             }}] | select(length > 0) | from_entries' <<< "$MATRIX")"
+          echo "targets=$targets" >> "$GITHUB_OUTPUT"
+
+  bindings:
+    if: github.event_name == 'workflow_dispatch' && inputs.bindings_target != 'full' && inputs.bindings_target != ''
+    name: Bindings / ${{ inputs.bindings_target }}
+    needs: metadata
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        if: matrix.target == 'aarch64-unknown-linux-gnu'
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
       - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
-        if: matrix.target == 'aarch64-unknown-linux-gnu'
         with:
-          python-version: "3.12"
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
-        if: matrix.target == 'aarch64-unknown-linux-gnu'
+          python-version-file: .python-version
+      - uses: ./.github/actions/linux-v8-deps
+        if: runner.os == 'Linux'
         with:
-          name: rusty-v8-${{ needs.metadata.outputs.version }}-${{ matrix.target }}
-          path: dist/${{ matrix.target }}
-      - uses: bazel-contrib/setup-bazel@c5acdfb288317d0b5c0bbd7a396a3dc868bb0f86
-        if: matrix.target == 'aarch64-unknown-linux-gnu'
+          target: ${{ inputs.bindings_target }}
+      - uses: ./.github/actions/build-v8
         with:
-          bazelisk-cache: true
-          disk-cache: v8-consumer-aarch64-gnu-execution
-          repository-cache: true
-      - name: Execute staged pair through Bazel on ARM64
-        if: matrix.target == 'aarch64-unknown-linux-gnu'
-        run: python -B build/v8/smoke.py bazel --target "$TARGET" --artifacts "dist/$TARGET" --output
-          "$RUNNER_TEMP/v8-bazel-inputs"
+          revision: ${{ needs.metadata.outputs.source_revision }}
+          target: ${{ inputs.bindings_target }}
+          bindings-only: 'true'
+
+  mac:
+    needs: metadata
+    if: needs.metadata.outputs.plan != '' && fromJSON(needs.metadata.outputs.plan)['aarch64-apple-darwin'] != null
+    uses: ./.github/workflows/v8-target.yml
+    with:
+      target: aarch64-apple-darwin
+      config: ${{ toJSON(fromJSON(needs.metadata.outputs.plan)['aarch64-apple-darwin']) }}
+      revision: ${{ needs.metadata.outputs.source_revision }}
+      version: ${{ needs.metadata.outputs.version }}
+      probe: ${{ inputs.probe_target || '' }}
+
+  windows:
+    needs: metadata
+    if: needs.metadata.outputs.plan != '' && fromJSON(needs.metadata.outputs.plan)['x86_64-pc-windows-msvc'] != null
+    uses: ./.github/workflows/v8-target.yml
+    with:
+      target: x86_64-pc-windows-msvc
+      config: ${{ toJSON(fromJSON(needs.metadata.outputs.plan)['x86_64-pc-windows-msvc']) }}
+      revision: ${{ needs.metadata.outputs.source_revision }}
+      version: ${{ needs.metadata.outputs.version }}
+      probe: ${{ inputs.probe_target || '' }}
+
+  windows-arm:
+    needs: metadata
+    if: needs.metadata.outputs.plan != '' && fromJSON(needs.metadata.outputs.plan)['aarch64-pc-windows-msvc'] != null
+    uses: ./.github/workflows/v8-target.yml
+    with:
+      target: aarch64-pc-windows-msvc
+      config: ${{ toJSON(fromJSON(needs.metadata.outputs.plan)['aarch64-pc-windows-msvc']) }}
+      revision: ${{ needs.metadata.outputs.source_revision }}
+      version: ${{ needs.metadata.outputs.version }}
+      probe: ${{ inputs.probe_target || '' }}
+
+  gnu:
+    needs: metadata
+    if: needs.metadata.outputs.plan != '' && fromJSON(needs.metadata.outputs.plan)['x86_64-unknown-linux-gnu'] != null
+    uses: ./.github/workflows/v8-target.yml
+    with:
+      target: x86_64-unknown-linux-gnu
+      config: ${{ toJSON(fromJSON(needs.metadata.outputs.plan)['x86_64-unknown-linux-gnu']) }}
+      revision: ${{ needs.metadata.outputs.source_revision }}
+      version: ${{ needs.metadata.outputs.version }}
+      probe: ${{ inputs.probe_target || '' }}
+
+  musl:
+    needs: metadata
+    if: needs.metadata.outputs.plan != '' && fromJSON(needs.metadata.outputs.plan)['x86_64-unknown-linux-musl'] != null
+    uses: ./.github/workflows/v8-target.yml
+    with:
+      target: x86_64-unknown-linux-musl
+      config: ${{ toJSON(fromJSON(needs.metadata.outputs.plan)['x86_64-unknown-linux-musl']) }}
+      revision: ${{ needs.metadata.outputs.source_revision }}
+      version: ${{ needs.metadata.outputs.version }}
+      probe: ${{ inputs.probe_target || '' }}
+
+  gnu-arm:
+    needs: metadata
+    if: needs.metadata.outputs.plan != '' && fromJSON(needs.metadata.outputs.plan)['aarch64-unknown-linux-gnu'] != null
+    uses: ./.github/workflows/v8-target.yml
+    with:
+      target: aarch64-unknown-linux-gnu
+      config: ${{ toJSON(fromJSON(needs.metadata.outputs.plan)['aarch64-unknown-linux-gnu']) }}
+      revision: ${{ needs.metadata.outputs.source_revision }}
+      version: ${{ needs.metadata.outputs.version }}
+      probe: ${{ inputs.probe_target || '' }}
+
+  musl-arm:
+    needs: metadata
+    if: needs.metadata.outputs.plan != '' && fromJSON(needs.metadata.outputs.plan)['aarch64-unknown-linux-musl'] != null
+    uses: ./.github/workflows/v8-target.yml
+    with:
+      target: aarch64-unknown-linux-musl
+      config: ${{ toJSON(fromJSON(needs.metadata.outputs.plan)['aarch64-unknown-linux-musl']) }}
+      revision: ${{ needs.metadata.outputs.source_revision }}
+      version: ${{ needs.metadata.outputs.version }}
+      probe: ${{ inputs.probe_target || '' }}
+
+  test-windows-arm:
+    needs: [metadata, windows-arm]
+    uses: ./.github/workflows/v8-arm.yml
+    with:
+      target: aarch64-pc-windows-msvc
+      runner: ${{ fromJSON(needs.metadata.outputs.plan)['aarch64-pc-windows-msvc'].arm }}
+      version: ${{ needs.metadata.outputs.version }}
+
+  bazel-musl:
+    needs: [metadata, gnu, musl]
+    if: >-
+      !cancelled() && needs.musl.result == 'success' &&
+      (needs.gnu.result == 'success' || inputs.probe_target == 'x86_64-unknown-linux-musl')
+    uses: ./.github/workflows/v8-linux-consumer.yml
+    with:
+      target: x86_64-unknown-linux-musl
+      version: ${{ needs.metadata.outputs.version }}
+      host-run: ${{ inputs.probe_target && needs.metadata.outputs.staged_run_id || '' }}
+
+  test-gnu-arm:
+    needs: [metadata, gnu-arm]
+    uses: ./.github/workflows/v8-arm.yml
+    with:
+      target: aarch64-unknown-linux-gnu
+      runner: ${{ fromJSON(needs.metadata.outputs.plan)['aarch64-unknown-linux-gnu'].arm }}
+      version: ${{ needs.metadata.outputs.version }}
+
+  bazel-gnu-arm:
+    needs: [metadata, gnu, gnu-arm]
+    uses: ./.github/workflows/v8-linux-consumer.yml
+    with:
+      target: aarch64-unknown-linux-gnu
+      version: ${{ needs.metadata.outputs.version }}
+      host-run: ${{ inputs.probe_target && needs.metadata.outputs.staged_run_id || '' }}
+
+  test-musl-arm:
+    needs: [metadata, musl-arm]
+    uses: ./.github/workflows/v8-arm.yml
+    with:
+      target: aarch64-unknown-linux-musl
+      runner: ${{ fromJSON(needs.metadata.outputs.plan)['aarch64-unknown-linux-musl'].arm }}
+      version: ${{ needs.metadata.outputs.version }}
+
+  bazel-musl-arm:
+    needs: [metadata, gnu, musl-arm]
+    uses: ./.github/workflows/v8-linux-consumer.yml
+    with:
+      target: aarch64-unknown-linux-musl
+      version: ${{ needs.metadata.outputs.version }}
+      host-run: ${{ inputs.probe_target && needs.metadata.outputs.staged_run_id || '' }}
 
   verify:
-    needs: [ metadata, build, test-arm ]
+    if: inputs.probe_target == ''
+    needs: [metadata, mac, windows, windows-arm, gnu, musl, gnu-arm, musl-arm, test-windows-arm, bazel-musl, test-gnu-arm, bazel-gnu-arm, test-musl-arm, bazel-musl-arm]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -278,7 +328,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
         with:
-          python-version: "3.12"
+          python-version-file: .python-version
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
         with:
           pattern: rusty-v8-${{ needs.metadata.outputs.version }}-*
@@ -296,7 +346,11 @@ jobs:
 
   publish:
     needs: [ metadata, verify ]
-    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/rusty-v8-v')
+    if: >-
+      !cancelled() && github.event_name == 'push' && github.ref_type == 'tag' &&
+      needs.metadata.result == 'success' &&
+      (needs.verify.result == 'success' ||
+       (needs.verify.result == 'skipped' && needs.metadata.outputs.reused_run_id != ''))
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:

@@ -1,0 +1,66 @@
+name: v8-arm
+
+on:
+  workflow_call:
+    inputs:
+      target:
+        type: string
+        required: true
+      runner:
+        type: string
+        required: true
+      version:
+        type: string
+        required: true
+
+permissions:
+  actions: read
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  execute:
+    runs-on: ${{ inputs.runner }}
+    timeout-minutes: 60
+    env:
+      TARGET: ${{ inputs.target }}
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: v8-probe-${{ inputs.target }}
+          path: probe
+      - name: Execute the cross-linked Ash probe on ARM64
+        run: |
+          if [ "$RUNNER_OS" = Windows ]; then
+            probe/v8-probe.exe --test-threads=1
+          else
+            chmod +x probe/v8-probe
+            probe/v8-probe --test-threads=1
+          fi
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        if: inputs.target == 'aarch64-unknown-linux-gnu'
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
+        if: inputs.target == 'aarch64-unknown-linux-gnu'
+        with:
+          python-version-file: .python-version
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        if: inputs.target == 'aarch64-unknown-linux-gnu'
+        with:
+          name: rusty-v8-${{ inputs.version }}-${{ inputs.target }}
+          path: dist/${{ inputs.target }}
+      - uses: bazel-contrib/setup-bazel@c5acdfb288317d0b5c0bbd7a396a3dc868bb0f86
+        if: inputs.target == 'aarch64-unknown-linux-gnu'
+        with:
+          bazelisk-cache: true
+          disk-cache: v8-consumer-aarch64-gnu-execution
+          repository-cache: true
+      - name: Execute staged pair through Bazel on ARM64
+        if: inputs.target == 'aarch64-unknown-linux-gnu'
+        run: python -B build/v8/smoke.py bazel --target "$TARGET" --artifacts "dist/$TARGET" --output
+          "$RUNNER_TEMP/v8-bazel-inputs"

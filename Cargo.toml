@@ -9,7 +9,7 @@ license-file = "LICENSE"
 publish = false
 
 [workspace.dependencies]
-v8 = "=152.2.0"
+v8 = "=158.1.0"
 pretty_assertions = "=1.4.1"
 
 [profile.ci-test]

@@ -1,0 +1,25 @@
+name: Prepare Linux V8 build dependencies
+description: Keep GNU cross headers out of the musl Bindgen search path
+inputs:
+  target:
+    description: Linux Rust target triple
+    required: true
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      env:
+        TARGET: ${{ inputs.target }}
+      run: |
+        sudo apt-get update
+        packages=(build-essential pkg-config)
+        case "$TARGET" in
+          aarch64-unknown-linux-gnu)
+            packages+=(gcc-aarch64-linux-gnu libc6-dev-arm64-cross)
+            echo "CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER=aarch64-linux-gnu-gcc" >> "$GITHUB_ENV"
+            ;;
+          aarch64-unknown-linux-musl)
+            packages+=(linux-libc-dev-arm64-cross)
+            ;;
+        esac
+        sudo apt-get install --yes --no-install-recommends "${packages[@]}"

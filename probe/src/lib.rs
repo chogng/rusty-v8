@@ -56,7 +56,7 @@ mod tests {
 
     #[test]
     fn exposes_embedded_v8_version() {
-        assert!(!embedded_v8_version().is_empty());
+        assert_eq!(embedded_v8_version(), "15.8.62.23-rusty");
     }
 
     #[test]
@@ -77,16 +77,29 @@ mod tests {
     }
 
     #[test]
+    fn sandbox_uses_the_shared_isolate_group() {
+        initialize_v8();
+        let isolate = v8::Isolate::new(Default::default());
+        assert_eq!(isolate.get_group(), v8::IsolateGroup::get_default());
+        if sandbox_feature_enabled() {
+            assert!(!v8::IsolateGroup::can_create_new_groups());
+        }
+    }
+
+    #[test]
     fn evaluates_integer_addition() {
         assert_eq!(evaluate_expression("1 + 2"), "3");
     }
 
     #[test]
     fn array_sort_preserves_elements_across_comparator_mutation() {
-        assert_eq!(
-            evaluate_expression(include_str!("array_sort_regression.js")),
-            "true"
-        );
+        // Each tier needs fresh feedback. A second invocation in the same
+        // isolate can reuse TurboFan code before Maglev is requested.
+        let regression = include_str!("array_sort_regression.js");
+        for maglev in [false, true] {
+            let source = format!("const testMaglev = {maglev};\n{regression}");
+            assert_eq!(evaluate_expression(&source), "true");
+        }
     }
 
     #[test]

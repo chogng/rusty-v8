@@ -1,6 +1,6 @@
 --- a/build.rs
 +++ b/build.rs
-@@ -964,3 +964,12 @@
+@@ -1034,3 +1034,12 @@
  fn static_lib_dir() -> PathBuf {
 +  // Like Codex, keep explicit Bazel archive inputs in the declared output tree.
 +  if env::var_os("RUSTY_V8_ARCHIVE").is_some() {

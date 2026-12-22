@@ -1,5 +1,7 @@
 # Keep local configuration outside version control.
 
+# Cold downloads of the pinned V8 source can stall while GitHub prepares the tarball.
+common --http_timeout_scaling=4.0
 common --enable_platform_specific_config
 common --incompatible_strict_action_env
 common --test_output=errors

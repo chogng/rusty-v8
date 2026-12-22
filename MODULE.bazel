@@ -14,7 +14,10 @@ bazel_dep(name = "llvm", version = "0.8.11")
 single_version_override(
     module_name = "llvm",
     patch_strip = 1,
-    patches = ["//third_party/v8/patches:llvm_rusty_v8_custom_libcxx.patch"],
+    patches = [
+        "//third_party/v8/patches:llvm_rusty_v8_custom_libcxx.patch",
+        "//third_party/v8/patches:llvm_musl_mirrors.patch",
+    ],
 )
 
 single_version_override(

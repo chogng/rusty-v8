@@ -37,9 +37,6 @@ runs:
       env:
         TARGET: ${{ inputs.target }}
       run: |
-        if [[ "$TARGET" == aarch64-* ]]; then
-          sudo apt-get install -y --no-install-recommends linux-libc-dev-arm64-cross
-        fi
         python -B build/v8/release.py musl-sysroot --target "$TARGET" --output "$RUNNER_TEMP/musl"
         echo "RUSTY_V8_MUSL_SYSROOT=$RUNNER_TEMP/musl" >> "$GITHUB_ENV"
     - name: Configure the local C++ compiler cache

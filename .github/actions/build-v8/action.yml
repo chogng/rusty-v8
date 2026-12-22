@@ -54,6 +54,10 @@ runs:
         rustup toolchain install "$UPSTREAM_TOOLCHAIN" --profile minimal --no-self-update
         rustup target add --toolchain "$UPSTREAM_TOOLCHAIN" "$TARGET"
         unset CLANG_BASE_PATH LIBCLANG_PATH BINDGEN_EXTRA_CLANG_ARGS DISABLE_CLANG
+        # Standalone V8 needs no desktop GLib. Upstream already sets this for musl.
+        if [[ "$TARGET" == *-linux-gnu ]]; then
+          export GN_ARGS="$GN_ARGS use_glib=false"
+        fi
         cargo "+$UPSTREAM_TOOLCHAIN" build --locked --release --target "$TARGET" --features v8_enable_sandbox
     - name: Stage verified GN outputs
       shell: bash

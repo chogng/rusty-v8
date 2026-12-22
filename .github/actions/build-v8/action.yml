@@ -1,0 +1,62 @@
+name: Build sandboxed V8
+description: Build and stage a matching archive and binding from the pinned upstream checkout
+inputs:
+  revision:
+    description: Locked rusty_v8 commit
+    required: true
+  target:
+    description: Rust target triple
+    required: true
+runs:
+  using: composite
+  steps:
+    - name: Enable upstream Windows symlinks
+      if: runner.os == 'Windows'
+      shell: bash
+      run: git config --global core.symlinks true
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      with:
+        repository: denoland/rusty_v8
+        ref: ${{ inputs.revision }}
+        path: upstream-rusty-v8
+        submodules: recursive
+        persist-credentials: false
+    - uses: mozilla-actions/sccache-action@fc920bf0ec8de6ee65d409111f7ec508035751ba
+      with:
+        version: v0.16.0
+    - name: Validate pinned source and compiler
+      shell: bash
+      id: upstream
+      run: |
+        python -B build/v8/release.py windows-tools --upstream upstream-rusty-v8
+        python -B build/v8/release.py upstream-toolchain --upstream upstream-rusty-v8 --github-output "$GITHUB_OUTPUT"
+    - name: Prepare musl target headers
+      if: endsWith(inputs.target, '-linux-musl')
+      shell: bash
+      env:
+        TARGET: ${{ inputs.target }}
+      run: |
+        if [[ "$TARGET" == aarch64-* ]]; then
+          sudo apt-get install -y --no-install-recommends linux-libc-dev-arm64-cross
+        fi
+        python -B build/v8/release.py musl-sysroot --target "$TARGET" --output "$RUNNER_TEMP/musl"
+        echo "RUSTY_V8_MUSL_SYSROOT=$RUNNER_TEMP/musl" >> "$GITHUB_ENV"
+    - name: Compile the archive and generate its bindings
+      shell: bash
+      working-directory: upstream-rusty-v8
+      env:
+        TARGET: ${{ inputs.target }}
+        UPSTREAM_TOOLCHAIN: ${{ steps.upstream.outputs.toolchain }}
+        V8_FROM_SOURCE: "1"
+        CARGO_TARGET_DIR: ${{ github.workspace }}/upstream-rusty-v8/target
+        GN_ARGS: v8_enable_partition_alloc=false
+      run: |
+        rustup toolchain install "$UPSTREAM_TOOLCHAIN" --profile minimal --no-self-update
+        rustup target add --toolchain "$UPSTREAM_TOOLCHAIN" "$TARGET"
+        unset CLANG_BASE_PATH LIBCLANG_PATH BINDGEN_EXTRA_CLANG_ARGS DISABLE_CLANG
+        cargo "+$UPSTREAM_TOOLCHAIN" build --locked --release --target "$TARGET" --features v8_enable_sandbox
+    - name: Stage verified GN outputs
+      shell: bash
+      env:
+        TARGET: ${{ inputs.target }}
+      run: python -B build/v8/release.py stage --upstream upstream-rusty-v8 --target "$TARGET" --output "dist/$TARGET"

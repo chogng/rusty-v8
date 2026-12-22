@@ -3,6 +3,7 @@ name: V8 source validation
 on:
   pull_request:
     paths: &recipe-paths
+      - .github/actions/build-v8/**
       - upstream-source-lock.json
       - Cargo.toml
       - Cargo.lock
@@ -52,13 +53,13 @@ jobs:
   sources:
     # Main keeps fixed dependencies cheap; full production is an explicit release job.
     if: github.event_name != 'push'
-    name: Patched source (${{ matrix.target }})
+    name: Sandbox source (${{ matrix.target }})
     needs: metadata
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 180
     strategy:
       fail-fast: false
-      # Cover both source producers; release-only cross builds stay in the
+      # Cover Linux and Windows; release-only cross builds stay in the
       # independent release workflow. These checks never publish artifacts.
       matrix:
         include:
@@ -82,63 +83,18 @@ jobs:
       - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
         with:
           python-version: "3.12"
-      - name: Enable upstream Windows symlinks
-        if: runner.os == 'Windows'
-        run: git config --global core.symlinks true
-      - name: Check out pinned Windows source
-        if: runner.os == 'Windows'
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: ./.github/actions/build-v8
         with:
-          repository: denoland/rusty_v8
-          ref: ${{ needs.metadata.outputs.source_revision }}
-          path: upstream-rusty-v8
-          submodules: recursive
-          persist-credentials: false
-      - name: Set up Windows compiler cache
-        if: runner.os == 'Windows'
-        uses: mozilla-actions/sccache-action@fc920bf0ec8de6ee65d409111f7ec508035751ba
-        with:
-          version: v0.16.0
-      - name: Validate Windows source and toolchain
-        if: runner.os == 'Windows'
-        id: upstream
-        run: |
-          python -B build/v8/release.py windows-tools --upstream upstream-rusty-v8
-          python -B build/v8/release.py upstream-toolchain --upstream upstream-rusty-v8 --github-output "$GITHUB_OUTPUT"
-      - name: Build Windows V8 from source
-        if: runner.os == 'Windows'
-        working-directory: upstream-rusty-v8
-        env:
-          UPSTREAM_TOOLCHAIN: ${{ steps.upstream.outputs.toolchain }}
-          V8_FROM_SOURCE: "1"
-          CARGO_TARGET_DIR: ${{ github.workspace }}/upstream-rusty-v8/target
-        run: |
-          rustup toolchain install "$UPSTREAM_TOOLCHAIN" --profile minimal --no-self-update
-          rustup target add --toolchain "$UPSTREAM_TOOLCHAIN" "$TARGET"
-          unset CLANG_BASE_PATH LIBCLANG_PATH BINDGEN_EXTRA_CLANG_ARGS DISABLE_CLANG
-          export GN_ARGS="v8_enable_partition_alloc=false"
-          cargo "+$UPSTREAM_TOOLCHAIN" build --locked --release --target "$TARGET" --features v8_enable_sandbox
-      - name: Set up Bazel source producer and consumer
+          revision: ${{ needs.metadata.outputs.source_revision }}
+          target: ${{ matrix.target }}
+      - name: Set up Bazel consumer
         if: runner.os == 'Linux'
         uses: bazel-contrib/setup-bazel@c5acdfb288317d0b5c0bbd7a396a3dc868bb0f86
         with:
           bazelisk-cache: true
           disk-cache: v8-security-source-${{ matrix.target }}
           repository-cache: true
-      - name: Build and stage the source pair
-        id: stage
-        run: |
-          if [ "$RUNNER_OS" = Windows ]; then
-            python -B build/v8/release.py stage --upstream upstream-rusty-v8 --target "$TARGET" --output "dist/$TARGET" --github-output "$GITHUB_OUTPUT"
-          else
-            python -B build/v8/release.py bazel-stage --target "$TARGET" --output "dist/$TARGET" --github-output "$GITHUB_OUTPUT"
-          fi
-      - name: Execute the staged sandboxed engine
-        env:
-          RUSTY_V8_ARCHIVE: ${{ steps.stage.outputs.archive }}
-          RUSTY_V8_SRC_BINDING_PATH: ${{ steps.stage.outputs.binding }}
-        run: |
-          python -B build/v8/smoke.py cargo-test --target "$TARGET" --artifacts "dist/$TARGET"
+      - run: python -B build/v8/smoke.py cargo-test --target "$TARGET" --artifacts "dist/$TARGET"
       - name: Execute the new pair through the Bazel consumer
         if: runner.os == 'Linux'
         run: python -B build/v8/smoke.py bazel --target "$TARGET" --artifacts "dist/$TARGET" --output

@@ -16,7 +16,6 @@ import tarfile
 import tempfile
 from pathlib import Path
 
-
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 
@@ -227,11 +226,12 @@ def build_cargo_probe(
     executables = []
     for line in result.stdout.splitlines():
         message = parse_cargo_message(line)
-        if message and message.get("profile", {}).get("test"):
-            if executable := cargo_artifact_executable(
-                message, "v8_artifact_probe", target_kind="lib"
-            ):
-                executables.append(Path(executable))
+        if not message or not message.get("profile", {}).get("test"):
+            continue
+        if executable := cargo_artifact_executable(
+            message, "v8_artifact_probe", target_kind="lib"
+        ):
+            executables.append(Path(executable))
     if len(executables) != 1:
         raise ValueError("Expected exactly one Cargo V8 probe executable")
     output.mkdir(parents=True, exist_ok=True)
@@ -261,9 +261,6 @@ def bazel_arguments(
         "//probe:probe-unit-tests",
         f"--platforms={BAZEL_PLATFORMS[target]}",
         "--lockfile_mode=error",
-        # A local user.bazelrc may prefer source builds. This check must consume
-        # the staged release files through the actual prebuilt consumer path.
-        "--//:rusty_v8_from_source=False",
     ]
     for triple, pair in pairs.items():
         _override_pair(arguments, triple, [Path(p) for p in pair.values()], output)

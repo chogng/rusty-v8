@@ -1,8 +1,8 @@
 """Check staged pairs enter the real Bazel graph with the matching ABI."""
 
 import json
-import tempfile
 import tarfile
+import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -42,7 +42,6 @@ class V8SmokeTests(unittest.TestCase):
         self.assertEqual("test", arguments[0])
         self.assertIn("//probe:probe-unit-tests", arguments)
         self.assertIn("--test_arg=--test-threads=1", arguments)
-        self.assertIn("--//:rusty_v8_from_source=False", arguments)
         overrides = [
             item.split("=", 2)[2]
             for item in arguments

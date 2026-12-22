@@ -31,5 +31,15 @@
     "url": "https://ziglang.org/download/0.15.2/zig-x86_64-linux-0.15.2.tar.xz",
     "sha256": "02aa270f183da276e5b5920b1dac44a63f1a49e55050ebde3aecc9eb82f93239"
   },
-  "patches": {}
+  "patches": {},
+  "muslDev": {
+    "x86_64": {
+      "url": "https://deb.debian.org/debian/pool/main/m/musl/musl-dev_1.2.5-3.1~deb13u1_amd64.deb",
+      "sha256": "a3f7d47e452129bb65aae201d6c115abf4d5d3efb136b38b7c6b4fa03ec065e9"
+    },
+    "aarch64": {
+      "url": "https://deb.debian.org/debian/pool/main/m/musl/musl-dev_1.2.5-3.1~deb13u1_arm64.deb",
+      "sha256": "384ea029e3694baac696d3993d93246f9a4b3741c493697e1ceb7256d8820748"
+    }
+  }
 }

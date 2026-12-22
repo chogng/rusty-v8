@@ -9,13 +9,10 @@ bazel_dep(name = "rules_python", version = "1.9.2")
 bazel_dep(name = "apple_support", version = "2.1.0")
 bazel_dep(name = "llvm", version = "0.8.11")
 
-# V8's Chromium libc++ must supply both headers and runtime objects throughout
-# its source closure, including ICU/Abseil and the host snapshot generators.
 single_version_override(
     module_name = "llvm",
     patch_strip = 1,
     patches = [
-        "//third_party/v8/patches:llvm_rusty_v8_custom_libcxx.patch",
         "//third_party/v8/patches:llvm_musl_mirrors.patch",
     ],
 )
@@ -24,7 +21,6 @@ single_version_override(
     module_name = "rules_cc",
     patch_strip = 1,
     patches = [
-        "//third_party/v8/patches:rules_cc_rusty_v8_custom_libcxx.patch",
         "//bazel/toolchains:rules_cc_windows_build_tools.patch",
     ],
 )
@@ -87,14 +83,6 @@ use_repo(toolchains, "default_rust_toolchains")
 
 register_toolchains("@default_rust_toolchains//:all")
 
-rules_rust_bindgen = use_extension(
-    "@rules_rs//rs:rules_rust_bindgen.bzl",
-    "rules_rust_bindgen",
-)
-use_repo(rules_rust_bindgen, "rules_rust_bindgen")
-
-register_toolchains("@rules_rust_bindgen//:all")
-
 crate = use_extension("@rules_rs//rs:extensions.bzl", "crate")
 crate.from_cargo(
     cargo_lock = "//:Cargo.lock",
@@ -110,58 +98,6 @@ crate.from_cargo(
     ],
 )
 use_repo(crate, "crates")
-
-http_archive = use_repo_rule("@bazel_tools//tools/build_defs/repo:http.bzl", "http_archive")
-
-# Source producers and staged-pair probes share the pinned crate and engine.
-bazel_dep(name = "v8", version = "15.8.62.23")
-archive_override(
-    module_name = "v8",
-    integrity = "sha256-uBekn560ZauREsZZBfuitHq30/SEK4sdCbZPTNEs4g0=",
-    patch_strip = 3,
-    patches = [
-        "//third_party/v8/patches:v8_module_deps.patch",
-        "//third_party/v8/patches:v8_bazel_rules.patch",
-        "//third_party/v8/patches:v8_source_portability.patch",
-    ],
-    strip_prefix = "v8-15.8.62.23",
-    urls = ["https://github.com/v8/v8/archive/refs/tags/15.8.62.23.tar.gz"],
-)
-
-http_archive(
-    name = "v8_crate",
-    # V8 includes fast_float by its full vendored path.
-    patch_cmds = ["rm third_party/fast_float/src/BUILD.bazel"],
-    patch_cmds_win = ["Remove-Item third_party/fast_float/src/BUILD.bazel"],
-    build_file = "//third_party/v8:v8_crate.BUILD.bazel",
-    sha256 = "9d75077d9df3edb43e4826380649c15c228af8f3d4b4fa1f9565341e8bff6d0f",
-    strip_prefix = "v8-158.1.0",
-    type = "tar.gz",
-    urls = ["https://static.crates.io/crates/v8/v8-158.1.0.crate"],
-)
-
-git_repository = use_repo_rule("@bazel_tools//tools/build_defs/repo:git.bzl", "git_repository")
-
-git_repository(
-    name = "rusty_v8_libcxx",
-    build_file = "//third_party/v8:libcxx.BUILD.bazel",
-    commit = "9ba7713d3a0f1e179904c984bb626748b15e57d6",
-    remote = "https://chromium.googlesource.com/external/github.com/llvm/llvm-project/libcxx.git",
-)
-
-git_repository(
-    name = "rusty_v8_libcxxabi",
-    build_file = "//third_party/v8:libcxxabi.BUILD.bazel",
-    commit = "440f88852530ac197479edb1463dda1916692cce",
-    remote = "https://chromium.googlesource.com/external/github.com/llvm/llvm-project/libcxxabi.git",
-)
-
-git_repository(
-    name = "rusty_v8_llvm_libc",
-    build_file = "//third_party/v8:llvm_libc.BUILD.bazel",
-    commit = "631cc29c6dde5bafcf4b22674af6ecad67147977",
-    remote = "https://chromium.googlesource.com/external/github.com/llvm/llvm-project/libc.git",
-)
 
 new_local_repository = use_repo_rule("@bazel_tools//tools/build_defs/repo:local.bzl", "new_local_repository")
 

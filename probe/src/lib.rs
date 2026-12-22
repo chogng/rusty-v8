@@ -56,13 +56,7 @@ mod tests {
 
     #[test]
     fn exposes_embedded_v8_version() {
-        // The upstream Windows GN build sets v8_embedder_string in .gn.
-        let expected = if cfg!(windows) {
-            "15.8.62.23-rusty"
-        } else {
-            "15.8.62.23"
-        };
-        assert_eq!(embedded_v8_version(), expected);
+        assert_eq!(embedded_v8_version(), "15.8.62.23-rusty");
     }
 
     #[test]

@@ -1,16 +1,16 @@
 {
   "schemaVersion": 1,
-  "version": "152.2.0",
+  "version": "158.1.0",
   "repository": "https://github.com/denoland/rusty_v8",
-  "revision": "2768994f664e8a6e3aba27503606c58339136e2a",
+  "revision": "f7258fb721d8c52a96ea366a94f67c17c846fbfe",
   "rustToolchain": "1.91.0",
-  "clangRevision": "llvmorg-23-init-19482-g53d18800-1",
+  "clangRevision": "llvmorg-24-init-14453-ge063be79-1",
   "windowsTools": {
-    "revision": "faefd1b6fa9eeb033ad6fe60368ccb9bf908cbd0",
+    "revision": "d72db9e3040567a7589e00c0ad7ddf25c3b070bc",
     "files": {
       "DebugVisualizers/BUILD.gn": {
-        "sha256": "55ebb8be249935e5ae9a1dc9a3d8c488cbb8f2d7007259f1190ca964fb2e5ebf",
-        "base64Sha256": "1d5304b32bb7d1b747c3edd18379b82b2812d3bec08719e3286737dcd46ace8c"
+        "sha256": "4edeac39b44b3a1dc98fbae58c1d49fd35bfa4cc8bb5327b6abfab441fdd59e4",
+        "base64Sha256": "125cd924f1517a3f571e8b1b53323949f37ad4c6f1de0a0cc9ce1063af08cea1"
       },
       "DebugVisualizers/absl.natvis": {
         "sha256": "af13198b912ed22a3abe0c41e77af032cff56ee72b1f6f4a37535257c87be5c1",
@@ -21,8 +21,8 @@
         "base64Sha256": "842861dda2a186b52af6000b717df51b7ec6c5cea5ebeb522036c6723d1d7f9b"
       },
       "DebugVisualizers/chrome.natvis": {
-        "sha256": "56fe0993b70365e1d2d848ad67739aed5fd70284910665b559fc3c9369b24593",
-        "base64Sha256": "b7f7334d868f78a63d8f342e1adf2adc99c838668d724df496da75d0bc0fe1da"
+        "sha256": "39e7b48ff70c2047297778ae0e396e49c1c82ae9fd7081c62b51e50fdf417eb3",
+        "base64Sha256": "f96c40774af5507513e283f3500ecbbf8e3b6749c0dfcf24191c1631a5b69dc5"
       }
     }
   },
@@ -31,7 +31,5 @@
     "url": "https://ziglang.org/download/0.15.2/zig-x86_64-linux-0.15.2.tar.xz",
     "sha256": "02aa270f183da276e5b5920b1dac44a63f1a49e55050ebde3aecc9eb82f93239"
   },
-  "patches": {
-    "v8_array_sort_elements_kind.patch": "2a07c63714a17d7d4e4477bfe6d0673c8c3720ed13cd5a0f54bb317ae542709e"
-  }
+  "patches": {}
 }

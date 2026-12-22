@@ -101,7 +101,7 @@ class V8ReleaseTests(unittest.TestCase):
         update = self.upstream / "tools/clang/scripts/update.py"
         update.parent.mkdir(parents=True)
         update.write_text(f"PACKAGE_VERSION = {source['clangRevision']!r}\n")
-        patch_name = "v8_array_sort_elements_kind.patch"
+        patch_name = "test_backport.patch"
         patch = self.root / "third_party/v8/patches" / patch_name
         patch.parent.mkdir(parents=True)
         patch.write_text(
@@ -530,12 +530,17 @@ class V8ReleaseTests(unittest.TestCase):
 
     def test_verify_produces_complete_candidate_without_changing_consumer_lock(self):
         lock = self.root / "third_party/v8/runtime-lock.json"
+        published = json.loads(lock.read_text())
+        published["version"] = "1.0.0"
+        published["source"]["release"] = "rusty-v8-v1.0.0"
+        lock.write_text(json.dumps(published))
         before = lock.read_bytes()
         self.stage_all()
         candidate = verify_release(self.dist, "chogng/ash", self.root)
         pairs = load_v8_lock(candidate)
         self.assertEqual(set(BUILD_TARGETS), set(pairs))
         for pair in pairs.values():
+            self.assertEqual(pair.version, self.version)
             self.assertTrue(
                 pair.archive.url.startswith("https://github.com/chogng/ash/releases/")
             )
@@ -628,7 +633,7 @@ class V8ReleaseTests(unittest.TestCase):
         with self.assertRaises(subprocess.CalledProcessError):
             upstream_toolchain(self.upstream, self.version, self.root)
         (self.upstream / "v8/base.txt").write_text("after\n")
-        patch = self.root / "third_party/v8/patches/v8_array_sort_elements_kind.patch"
+        patch = self.root / "third_party/v8/patches/test_backport.patch"
         patch.write_text(patch.read_text() + "\n")
         with self.assertRaisesRegex(ValueError, "patch differs from source lock"):
             upstream_toolchain(self.upstream, self.version, self.root)

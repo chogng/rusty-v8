@@ -99,13 +99,7 @@ jobs:
         uses: mozilla-actions/sccache-action@fc920bf0ec8de6ee65d409111f7ec508035751ba
         with:
           version: v0.16.0
-      - name: Apply pinned sort backport
-        if: runner.os == 'Windows'
-        run: |
-          patch="$GITHUB_WORKSPACE/third_party/v8/patches/v8_array_sort_elements_kind.patch"
-          git -C upstream-rusty-v8/v8 apply --check -p3 "$patch"
-          git -C upstream-rusty-v8/v8 apply -p3 "$patch"
-      - name: Validate Windows source, backport and toolchain
+      - name: Validate Windows source and toolchain
         if: runner.os == 'Windows'
         id: upstream
         run: |

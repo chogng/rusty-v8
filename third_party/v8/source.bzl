@@ -5,6 +5,8 @@ def _source_config_impl(_settings, _attr):
         "@//:rusty_v8_custom_libcxx": True,
         "@v8//:v8_enable_pointer_compression": "True",
         "@v8//:v8_enable_sandbox": True,
+        # Generate layouts with Torque without a host-specific libclang download.
+        "@v8//:v8_use_metagen": False,
         "@v8//:v8_use_rusty_v8_custom_libcxx": True,
         "//command_line_option:compilation_mode": "opt",
     }
@@ -16,6 +18,7 @@ _source_config = transition(
         "@//:rusty_v8_custom_libcxx",
         "@v8//:v8_enable_pointer_compression",
         "@v8//:v8_enable_sandbox",
+        "@v8//:v8_use_metagen",
         "@v8//:v8_use_rusty_v8_custom_libcxx",
         "//command_line_option:compilation_mode",
     ],

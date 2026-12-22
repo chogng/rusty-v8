@@ -2,13 +2,19 @@
 
 This repository owns sandbox-enabled V8 source production, archive/binding pairs,
 producer toolchains and native artifact probes. It builds without an Ash checkout.
-`upstream-source-lock.json` owns the exact upstream revision, sort backport and
+`upstream-source-lock.json` owns the exact upstream revision, compiler and
 Windows tool inputs. `MODULE.bazel` owns the pinned Bazel C++ graph and Chromium
 runtime libraries. The Cargo workspace contains only the independent artifact probe.
 
-The current crate version remains **152.2.0**. Existing immutable release assets
-remain unchanged. The original imported release retains its verified build evidence:
-https://github.com/chogng/ash/releases/tag/rusty-v8-v152.2.0
+The source pin is **158.1.0** (V8 **15.8.62.23**). The engine includes the
+mixed-elements sort fix. The optimized sort regression still runs on every
+native target. Bazel uses Torque for instance types and the pinned crate's
+vendored numeric libraries. Windows uses the upstream GN build.
+
+The checked-in runtime lock describes the last published pairs. The producer
+uses their target names and profile to stage new files. Only the complete
+verified matrix generates a new consumer lock. Bazel smoke tests require
+the staged inputs and cannot fall back to an older download.
 
 ## Validation and publication
 

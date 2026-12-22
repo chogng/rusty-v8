@@ -160,8 +160,9 @@ def source_lock(root: Path = ROOT) -> dict:
 def release_metadata(root: Path = ROOT, tag: str | None = None) -> dict[str, str]:
     lock = json.loads((root / "third_party/v8/runtime-lock.json").read_text())
     pairs = load_v8_lock(root / "third_party/v8/runtime-lock.json")
-    version = lock["version"]
+    # The last published lock supplies target names only. Never reuse its digests.
     source = source_lock(root)
+    version = source["version"]
     manifest = tomllib.loads((root / "Cargo.toml").read_text())
     cargo_lock = tomllib.loads((root / "Cargo.lock").read_text())
     versions = {p["version"] for p in cargo_lock["package"] if p["name"] == "v8"}
@@ -176,7 +177,6 @@ def release_metadata(root: Path = ROOT, tag: str | None = None) -> dict[str, str
         or versions != {version}
         or binding_versions != {version}
         or lock["profile"] != PROFILE
-        or source["version"] != version
         or not re.fullmatch(r"\d+\.\d+\.\d+", version)
     ):
         raise ValueError("V8 manifest, Cargo lock and sandbox artifact lock must agree")
@@ -604,6 +604,7 @@ def verify_release(artifacts: Path, repository: str, root: Path = ROOT) -> Path:
             validate_upstream_provenance(provenance, target, root)
         for kind, path in zip(("archive", "binding"), paths, strict=True):
             lock["artifacts"][target][kind]["sha256"] = sha256(path)
+    lock["version"] = metadata["version"]
     lock["source"] = {
         "repository": f"https://github.com/{repository}",
         "release": metadata["release_tag"],

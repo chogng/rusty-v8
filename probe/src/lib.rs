@@ -56,7 +56,7 @@ mod tests {
 
     #[test]
     fn exposes_embedded_v8_version() {
-        assert!(!embedded_v8_version().is_empty());
+        assert_eq!(embedded_v8_version(), "15.8.62.23");
     }
 
     #[test]
@@ -74,6 +74,16 @@ mod tests {
         // Comparing only Rust cfg flags would miss a mismatched archive.
         let linked_sandbox_enabled = unsafe { v8__V8__IsSandboxEnabled() };
         assert_eq!(linked_sandbox_enabled, sandbox_feature_enabled());
+    }
+
+    #[test]
+    fn sandbox_uses_the_shared_isolate_group() {
+        initialize_v8();
+        let isolate = v8::Isolate::new(Default::default());
+        assert_eq!(isolate.get_group(), v8::IsolateGroup::get_default());
+        if sandbox_feature_enabled() {
+            assert!(!v8::IsolateGroup::can_create_new_groups());
+        }
     }
 
     #[test]

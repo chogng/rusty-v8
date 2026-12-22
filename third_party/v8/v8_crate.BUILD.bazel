@@ -1,3 +1,5 @@
+load("@rules_cc//cc:defs.bzl", "cc_library")
+
 package(default_visibility = ["//visibility:public"])
 
 filegroup(
@@ -15,7 +17,26 @@ filegroup(
     srcs = ["src/crdtp_binding.cc"],
 )
 
-filegroup(
+cc_library(
     name = "support_h",
-    srcs = ["src/support.h"],
+    hdrs = ["src/support.h"],
+    strip_include_prefix = "src",
+)
+
+[
+    cc_library(
+        name = name,
+        hdrs = glob(["third_party/%s/src/include/**/*.h" % name]),
+        includes = ["third_party/%s/src/include" % name],
+        strip_include_prefix = "",
+    )
+    for name in ["dragonbox", "fast_float", "fp16"]
+]
+
+cc_library(
+    name = "simdutf",
+    srcs = ["third_party/simdutf/simdutf.cpp"],
+    hdrs = ["third_party/simdutf/simdutf.h"],
+    strip_include_prefix = "third_party/simdutf",
+    copts = ["-std=c++20"],
 )

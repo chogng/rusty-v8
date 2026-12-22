@@ -21,10 +21,13 @@ the staged inputs and cannot fall back to an older download.
 - Run `rusty-v8-release` manually before adopting a new engine or build recipe.
   It builds and tests all seven targets without publishing. Use `staged_run_id`
   to retest compatible outputs and `probe_target` to diagnose one native pair.
-- A `rusty-v8-v<version>` tag reuses a complete successful manual run on the
-  same commit when available, or builds the pairs from source. It repeats
-  native probes and provenance checks before publishing an immutable prerelease.
-  The prerelease does not replace `latest`.
+- Set `bindings_target` to check Bindgen for one Linux target before running the
+  full matrix. The check generates real bindings without building the archive.
+- A `rusty-v8-v<version>` tag reuses the complete release artifact from a successful
+  manual run on the same commit. It checks the files, digests, provenance and
+  candidate lock before publication. If no artifact passes those checks, it
+  builds and tests all seven targets. It publishes an immutable prerelease
+  without changing `latest`.
 
 The shared build action checks out the pinned Git revision with recursive
 submodules. The crates.io package omits required GN inputs, including ICU data

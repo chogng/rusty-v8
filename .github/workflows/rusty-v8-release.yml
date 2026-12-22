@@ -16,13 +16,26 @@ on:
         description: Retest one available native pair without waiting for the other builds
         required: false
         type: string
+      bindings_target:
+        description: Generate bindings for one Linux target without compiling the V8 archive
+        type: choice
+        default: full
+        options:
+          - full
+          - x86_64-unknown-linux-gnu
+          - aarch64-unknown-linux-gnu
+          - x86_64-unknown-linux-musl
+          - aarch64-unknown-linux-musl
 
 permissions:
   actions: read
   contents: read
 
 concurrency:
-  group: rusty-v8-${{ github.event_name }}-${{ github.ref }}${{ inputs.probe_target && format('-probe-{0}', inputs.probe_target) || '' }}
+  group: >-
+    rusty-v8-${{ github.event_name }}-${{ github.ref }}${{
+    inputs.bindings_target != 'full' && inputs.bindings_target && format('-bindings-{0}', inputs.bindings_target) ||
+    inputs.probe_target && format('-probe-{0}', inputs.probe_target) || '' }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
@@ -38,6 +51,7 @@ jobs:
     timeout-minutes: 10
     outputs:
       staged_run_id: ${{ steps.staged.outputs.run_id }}
+      reused_run_id: ${{ steps.reuse.outputs.run_id }}
       version: ${{ steps.metadata.outputs.version }}
       source_revision: ${{ steps.metadata.outputs.source_revision }}
       release_tag: ${{ steps.metadata.outputs.release_tag }}
@@ -56,27 +70,12 @@ jobs:
         run: python -B -m unittest -v build.v8.test_release build.v8.test_smoke
       - name: Select staged inputs for native verification
         id: staged
-        if: github.event_name == 'workflow_dispatch' || github.ref_type == 'tag'
+        if: github.event_name == 'workflow_dispatch' && (!inputs.bindings_target || inputs.bindings_target == 'full')
         env:
           GH_TOKEN: ${{ github.token }}
           STAGED_RUN_ID: ${{ inputs.staged_run_id }}
           PROBE_TARGET: ${{ inputs.probe_target }}
         run: |
-          # A tag can reuse only a successful validation of this exact commit.
-          # All seven pairs go through the native probes and aggregation again.
-          if [[ "$GITHUB_EVENT_NAME" == push ]]; then
-            runs="repos/$GITHUB_REPOSITORY/actions/workflows/rusty-v8-release.yml/runs"
-            run_id="$(gh api "$runs?event=workflow_dispatch&status=success&head_sha=$GITHUB_SHA" |
-              jq -r --arg repo "$GITHUB_REPOSITORY" --arg sha "$GITHUB_SHA" '
-                first(.workflow_runs[] | select(.head_repository.full_name == $repo
-                  and .path == ".github/workflows/rusty-v8-release.yml" and .head_sha == $sha
-                  and .event == "workflow_dispatch" and .conclusion == "success") | .id) // empty')"
-            if [[ "$run_id" =~ ^[0-9]+$ ]] && gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run_id/artifacts" |
-              jq -e 'any(.artifacts[]; (.name | startswith("rusty-v8-release-")) and (.expired == false))' > /dev/null; then
-              echo "run_id=$run_id" >> "$GITHUB_OUTPUT"
-            fi
-            exit 0
-          fi
           if [[ -z "$STAGED_RUN_ID" ]]; then
             [[ -z "$PROBE_TARGET" ]] || { echo 'A single probe requires staged inputs'; exit 1; }
             exit 0
@@ -107,9 +106,46 @@ jobs:
           if [ "$GITHUB_REF_TYPE" = tag ]; then args+=(--tag "$REF_NAME"); fi
           python3 -B build/v8/release.py "${args[@]}"
 
+      - name: Restore a verified release for this commit
+        id: reuse
+        if: github.event_name == 'push' && github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ARTIFACT_NAME: rusty-v8-release-${{ steps.metadata.outputs.version }}
+        run: |
+          workflow="repos/$GITHUB_REPOSITORY/actions/workflows/rusty-v8-release.yml"
+          commit="$(git rev-parse HEAD)"
+          run_ids="$(gh api --paginate "$workflow/runs?event=workflow_dispatch&status=success&head_sha=$commit" |
+            jq -r --arg repo "$GITHUB_REPOSITORY" --arg sha "$commit" '
+              .workflow_runs[] | select(.head_repository.full_name == $repo
+                and .path == ".github/workflows/rusty-v8-release.yml" and .head_sha == $sha
+                and .event == "workflow_dispatch" and .conclusion == "success") | .id')"
+          while IFS= read -r run_id; do
+            [[ "$run_id" =~ ^[0-9]+$ ]] || continue
+            candidate="$(mktemp -d "$RUNNER_TEMP/v8-release.XXXXXX")"
+            if gh run download "$run_id" --repo "$GITHUB_REPOSITORY" --name "$ARTIFACT_NAME" --dir "$candidate" &&
+              python3 -B build/v8/release.py verify --artifacts "$candidate" --repository "$GITHUB_REPOSITORY" --check-lock; then
+              echo "run_id=$run_id" >> "$GITHUB_OUTPUT"
+              echo "path=$candidate" >> "$GITHUB_OUTPUT"
+              echo "Reusing the verified release from run $run_id"
+              exit 0
+            fi
+            rm -rf -- "$candidate"
+          done <<< "$run_ids"
+          echo 'No verified release available for this commit. Building and testing all targets.'
+      - name: Upload the verified release for publication
+        if: steps.reuse.outputs.run_id != ''
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: rusty-v8-release-${{ steps.metadata.outputs.version }}
+          path: ${{ steps.reuse.outputs.path }}/*
+          if-no-files-found: error
+          compression-level: 0
+          overwrite: true
+
       - name: Select one directly executable target for a diagnostic run
         id: probe
-        if: inputs.probe_target != ''
+        if: inputs.probe_target != '' && (!inputs.bindings_target || inputs.bindings_target == 'full')
         env:
           TARGET: ${{ inputs.probe_target }}
           MATRIX: ${{ steps.metadata.outputs.matrix }}
@@ -119,9 +155,35 @@ jobs:
             | select(.include | length == 1)' <<< "$MATRIX")"
           echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
 
+  bindings:
+    if: github.event_name == 'workflow_dispatch' && inputs.bindings_target != 'full' && inputs.bindings_target != ''
+    name: Bindings / ${{ inputs.bindings_target }}
+    needs: metadata
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
+        with:
+          python-version-file: .python-version
+      - name: Prepare ARM64 headers
+        if: startsWith(inputs.bindings_target, 'aarch64-')
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes --no-install-recommends gcc-aarch64-linux-gnu libc6-dev-arm64-cross
+      - uses: ./.github/actions/build-v8
+        with:
+          revision: ${{ needs.metadata.outputs.source_revision }}
+          target: ${{ inputs.bindings_target }}
+          bindings-only: 'true'
+
   build:
-    # PRs and main pushes stop after the script tests and version checks.
-    if: github.event_name == 'workflow_dispatch' || github.ref_type == 'tag'
+    if: >-
+      (github.event_name == 'workflow_dispatch' || github.ref_type == 'tag') &&
+      (!inputs.bindings_target || inputs.bindings_target == 'full') && needs.metadata.outputs.reused_run_id == ''
     name: Sandbox / ${{ matrix.target }}
     needs: metadata
     runs-on: ${{ matrix.runner }}
@@ -131,8 +193,6 @@ jobs:
       matrix: ${{ fromJSON(needs.metadata.outputs.matrix) }}
     env:
       TARGET: ${{ matrix.target }}
-      SCCACHE_GHA_ENABLED: "true"
-      SCCACHE_IDLE_TIMEOUT: "0"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -187,9 +247,6 @@ jobs:
         if: endsWith(matrix.target, '-linux-musl')
         run: python -B build/v8/smoke.py musl-linker --target "$TARGET" --output "$RUNNER_TEMP/v8-musl-linker" --github-env
           "$GITHUB_ENV"
-      - name: Select the verified Cargo inputs
-        if: matrix.smoke == 'run'
-        run: python -B build/v8/smoke.py pair --target "$TARGET" --artifacts "dist/$TARGET" --github-env "$GITHUB_ENV"
       - name: Execute the staged sandboxed engine
         if: matrix.smoke == 'run'
         run: |
@@ -327,7 +384,11 @@ jobs:
 
   publish:
     needs: [ metadata, verify ]
-    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/rusty-v8-v')
+    if: >-
+      !cancelled() && github.event_name == 'push' && github.ref_type == 'tag' &&
+      needs.metadata.result == 'success' &&
+      (needs.verify.result == 'success' ||
+       (needs.verify.result == 'skipped' && needs.metadata.outputs.reused_run_id != ''))
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:

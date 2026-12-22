@@ -444,12 +444,15 @@ def stage_outputs(
     }
 
 
-def verify_release(artifacts: Path, repository: str, root: Path = ROOT) -> Path:
+def verify_release(
+    artifacts: Path, repository: str, root: Path = ROOT, *, check_lock: bool = False
+) -> Path:
     metadata = release_metadata(root)
     if not re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", repository):
         raise ValueError("Expected a GitHub owner/repository")
     lock = json.loads((root / "third_party/v8/runtime-lock.json").read_text())
     pairs = load_v8_lock(root / "third_party/v8/runtime-lock.json")
+    candidate = artifacts / "runtime-lock.json"
     expected_files = {
         name
         for target, pair in pairs.items()
@@ -460,6 +463,8 @@ def verify_release(artifacts: Path, repository: str, root: Path = ROOT) -> Path:
             provenance_name(target),
         )
     }
+    if check_lock:
+        expected_files.add(candidate.name)
     # Validate before writing the candidate lock; extra or missing assets cannot publish.
     if {path.name for path in artifacts.iterdir()} != expected_files:
         raise ValueError(
@@ -470,7 +475,11 @@ def verify_release(artifacts: Path, repository: str, root: Path = ROOT) -> Path:
         for path in paths:
             if not path.is_file() or path.stat().st_size == 0:
                 raise ValueError(f"Missing or empty release asset: {path}")
-        checksum = "".join(f"{sha256(path)}  {path.name}\n" for path in paths)
+        digests = [sha256(path) for path in paths]
+        checksum = "".join(
+            f"{digest}  {path.name}\n"
+            for path, digest in zip(paths, digests, strict=True)
+        )
         if (artifacts / checksum_name(target)).read_text() != checksum:
             raise ValueError(f"Invalid release checksum for {target}")
         provenance = json.loads((artifacts / provenance_name(target)).read_text())
@@ -486,17 +495,21 @@ def verify_release(artifacts: Path, repository: str, root: Path = ROOT) -> Path:
         ):
             raise ValueError(f"Invalid compression provenance for {target}")
         validate_upstream_provenance(provenance, target, root)
-        for kind, path in zip(("archive", "binding"), paths, strict=True):
-            lock["artifacts"][target][kind]["sha256"] = sha256(path)
+        for kind, digest in zip(("archive", "binding"), digests, strict=True):
+            lock["artifacts"][target][kind]["sha256"] = digest
     lock["version"] = metadata["version"]
     lock["source"] = {
         "repository": f"https://github.com/{repository}",
         "release": metadata["release_tag"],
     }
-    candidate = artifacts / "runtime-lock.json"
-    candidate.write_text(
-        json.dumps(lock, indent=2) + "\n", encoding="utf-8", newline="\n"
-    )
+    contents = (json.dumps(lock, indent=2) + "\n").encode("utf-8")
+    if check_lock:
+        if candidate.read_bytes() != contents:
+            raise ValueError(
+                "Candidate runtime lock does not match verified release assets"
+            )
+    else:
+        candidate.write_bytes(contents)
     load_v8_lock(candidate)
     return candidate
 
@@ -551,6 +564,7 @@ def main() -> None:
     verify = commands.add_parser("verify")
     verify.add_argument("--artifacts", type=Path, required=True)
     verify.add_argument("--repository", required=True)
+    verify.add_argument("--check-lock", action="store_true")
     args = parser.parse_args()
     if args.command == "metadata":
         write_outputs(release_metadata(tag=args.tag), args.github_output)
@@ -581,7 +595,9 @@ def main() -> None:
             args.github_output,
         )
     else:
-        print(verify_release(args.artifacts, args.repository))
+        print(
+            verify_release(args.artifacts, args.repository, check_lock=args.check_lock)
+        )
 
 
 if __name__ == "__main__":

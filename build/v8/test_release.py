@@ -387,6 +387,28 @@ class V8ReleaseTests(unittest.TestCase):
         self.assertEqual(4 * len(pairs) + 1, len(list(self.dist.iterdir())))
         self.assertEqual(before, lock.read_bytes())
 
+    def test_verify_checks_existing_candidate_and_release_assets(self):
+        self.stage_all()
+        repository = "chogng/ash-rusty-v8"
+        with self.assertRaisesRegex(ValueError, "exactly one"):
+            verify_release(self.dist, repository, self.root, check_lock=True)
+
+        candidate = verify_release(self.dist, repository, self.root)
+        original = candidate.read_bytes()
+        self.assertEqual(
+            candidate, verify_release(self.dist, repository, self.root, check_lock=True)
+        )
+        candidate.write_bytes(b"{}\n")
+        with self.assertRaisesRegex(ValueError, "Candidate runtime lock"):
+            verify_release(self.dist, repository, self.root, check_lock=True)
+        self.assertEqual(b"{}\n", candidate.read_bytes())
+
+        candidate.write_bytes(original)
+        target = next(iter(BUILD_TARGETS))
+        (self.dist / load_v8_lock()[target].binding.name).write_text("corrupt binding")
+        with self.assertRaisesRegex(ValueError, "Invalid release checksum"):
+            verify_release(self.dist, repository, self.root, check_lock=True)
+
     def test_verify_rejects_missing_extra_and_corrupt_assets(self):
         self.stage_all()
         target = next(iter(BUILD_TARGETS))

@@ -24,6 +24,7 @@ from build.v8.release import (
     stage_pair,
     upstream_toolchain,
     verify_release,
+    verify_staged,
 )
 
 
@@ -386,6 +387,29 @@ class V8ReleaseTests(unittest.TestCase):
             )
         self.assertEqual(4 * len(pairs) + 1, len(list(self.dist.iterdir())))
         self.assertEqual(before, lock.read_bytes())
+
+    def test_reuse_checks_one_target_independently(self):
+        target = "x86_64-unknown-linux-gnu"
+        self.write_source_output(target)
+        stage_pair(self.upstream, target, self.dist, self.root)
+        verify_staged(self.dist, target, self.root)
+        with self.assertRaisesRegex(ValueError, "staged files"):
+            verify_staged(self.dist, "aarch64-unknown-linux-gnu", self.root)
+        path = self.dist / provenance_name(target)
+        original = path.read_bytes()
+        provenance = json.loads(original)
+        provenance["source"]["revision"] = "0" * 40
+        path.write_text(json.dumps(provenance))
+        with self.assertRaisesRegex(ValueError, "source provenance"):
+            verify_staged(self.dist, target, self.root)
+        path.write_bytes(original)
+        checksum = self.dist / checksum_name(target)
+        checksum.write_text("corrupt")
+        with self.assertRaisesRegex(ValueError, "checksum"):
+            verify_staged(self.dist, target, self.root)
+        checksum.unlink()
+        with self.assertRaisesRegex(ValueError, "staged files"):
+            verify_staged(self.dist, target, self.root)
 
     def test_verify_checks_existing_candidate_and_release_assets(self):
         self.stage_all()

@@ -1,0 +1,57 @@
+name: v8-linux-consumer
+
+on:
+  workflow_call:
+    inputs:
+      target:
+        type: string
+        required: true
+      version:
+        type: string
+        required: true
+      host-run:
+        type: string
+        required: true
+
+permissions:
+  actions: read
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      TARGET: ${{ inputs.target }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
+        with:
+          python-version-file: .python-version
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: rusty-v8-${{ inputs.version }}-x86_64-unknown-linux-gnu
+          path: dist
+          github-token: ${{ github.token }}
+          run-id: ${{ inputs.host-run || github.run_id }}
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: rusty-v8-${{ inputs.version }}-${{ inputs.target }}
+          path: dist
+      - uses: bazel-contrib/setup-bazel@c5acdfb288317d0b5c0bbd7a396a3dc868bb0f86
+        with:
+          bazelisk-cache: true
+          disk-cache: v8-linux-consumer-${{ inputs.target }}
+          repository-cache: true
+      - name: Test musl or cross-link the ARM64 consumer
+        run: |
+          args=(bazel --artifacts dist --host-target x86_64-unknown-linux-gnu --target "$TARGET" --output "$RUNNER_TEMP/v8-bazel-inputs")
+          if [[ "$TARGET" == aarch64-* ]]; then args+=(--link-only); fi
+          python -B build/v8/smoke.py "${args[@]}"

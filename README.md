@@ -19,8 +19,13 @@ the staged inputs and cannot fall back to an older download.
 
 - Pull requests and main pushes run script tests and version checks only.
 - Run `rusty-v8-release` manually before adopting a new engine or build recipe.
-  It builds and tests all seven targets without publishing. Use `staged_run_id`
-  to retest compatible outputs and `probe_target` to diagnose one native pair.
+  It checks all seven targets without publishing. Each target can restore its
+  own archive and bindings from the last 20 manual runs on the same commit.
+  Missing or invalid pairs are rebuilt. Set `staged_run_id` to select a compatible
+  run on this branch. With `probe_target`, a missing pair fails without compiling.
+  ARM probes wait for their own producer. Linux cross-link checks also need
+  the x64 GNU host pair. All required checks gate the release.
+- Each producer uses disk-only sccache and transfers the cache as one archive.
 - Set `bindings_target` to check Bindgen for one Linux target before running the
   full matrix. The check generates real bindings without building the archive.
 - A `rusty-v8-v<version>` tag reuses the complete release artifact from a successful

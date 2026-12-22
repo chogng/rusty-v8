@@ -20,7 +20,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 
 from build.download.artifacts import publish, sha256, temporary_file  # noqa: E402
-from build.lib.v8 import LockedFile, load_v8_lock, materialize  # noqa: E402
+from build.lib.v8 import LockedFile, V8ArtifactPair, load_v8_lock, materialize  # noqa: E402
 
 PROFILE = "ptrcomp_sandbox_release"
 # ARM64 Linux and Windows producers cross-link their probes on x64.
@@ -444,6 +444,46 @@ def stage_outputs(
     }
 
 
+def verify_pair(
+    artifacts: Path, target: str, pair: V8ArtifactPair, root: Path = ROOT
+) -> list[str]:
+    paths = [artifacts / pair.archive.name, artifacts / pair.binding.name]
+    for path in paths:
+        if not path.is_file() or path.stat().st_size == 0:
+            raise ValueError(f"Missing or empty release asset: {path}")
+    digests = [sha256(path) for path in paths]
+    checksum = "".join(
+        f"{digest}  {path.name}\n"
+        for path, digest in zip(paths, digests, strict=True)
+    )
+    if (artifacts / checksum_name(target)).read_text() != checksum:
+        raise ValueError(f"Invalid release checksum for {target}")
+    provenance = json.loads((artifacts / provenance_name(target)).read_text())
+    compression = provenance.pop("compression", None)
+    if compression != {"tool": "python-gzip", "level": 6} and not (
+        isinstance(compression, dict)
+        and set(compression) == {"tool", "level", "version", "jobs"}
+        and compression.get("tool") == "pigz"
+        and compression.get("level") == 6
+        and compression.get("version") == "2.8"
+        and type(compression.get("jobs")) is int
+        and compression["jobs"] > 0
+    ):
+        raise ValueError(f"Invalid compression provenance for {target}")
+    validate_upstream_provenance(provenance, target, root)
+    return digests
+
+
+def verify_staged(artifacts: Path, target: str, root: Path = ROOT) -> None:
+    pair = load_v8_lock(root / "third_party/v8/runtime-lock.json")[target]
+    expected = {
+        pair.archive.name, pair.binding.name, checksum_name(target), provenance_name(target)
+    }
+    if {path.name for path in artifacts.iterdir()} != expected:
+        raise ValueError(f"Incomplete or unexpected staged files for {target}")
+    verify_pair(artifacts, target, pair, root)
+
+
 def verify_release(
     artifacts: Path, repository: str, root: Path = ROOT, *, check_lock: bool = False
 ) -> Path:
@@ -471,30 +511,7 @@ def verify_release(
             "Release must contain exactly one archive, binding, checksum and build provenance per target"
         )
     for target, pair in pairs.items():
-        paths = [artifacts / pair.archive.name, artifacts / pair.binding.name]
-        for path in paths:
-            if not path.is_file() or path.stat().st_size == 0:
-                raise ValueError(f"Missing or empty release asset: {path}")
-        digests = [sha256(path) for path in paths]
-        checksum = "".join(
-            f"{digest}  {path.name}\n"
-            for path, digest in zip(paths, digests, strict=True)
-        )
-        if (artifacts / checksum_name(target)).read_text() != checksum:
-            raise ValueError(f"Invalid release checksum for {target}")
-        provenance = json.loads((artifacts / provenance_name(target)).read_text())
-        compression = provenance.pop("compression", None)
-        if compression != {"tool": "python-gzip", "level": 6} and not (
-            isinstance(compression, dict)
-            and set(compression) == {"tool", "level", "version", "jobs"}
-            and compression.get("tool") == "pigz"
-            and compression.get("level") == 6
-            and compression.get("version") == "2.8"
-            and type(compression.get("jobs")) is int
-            and compression["jobs"] > 0
-        ):
-            raise ValueError(f"Invalid compression provenance for {target}")
-        validate_upstream_provenance(provenance, target, root)
+        digests = verify_pair(artifacts, target, pair, root)
         for kind, digest in zip(("archive", "binding"), digests, strict=True):
             lock["artifacts"][target][kind]["sha256"] = digest
     lock["version"] = metadata["version"]
@@ -561,6 +578,9 @@ def main() -> None:
         "--pigz", help="Explicit path to pigz 2.8; defaults to Python gzip"
     )
     stage.add_argument("--compression-jobs", type=int, default=8)
+    staged = commands.add_parser("verify-staged")
+    staged.add_argument("--target", choices=BUILD_TARGETS, required=True)
+    staged.add_argument("--artifacts", type=Path, required=True)
     verify = commands.add_parser("verify")
     verify.add_argument("--artifacts", type=Path, required=True)
     verify.add_argument("--repository", required=True)
@@ -568,6 +588,8 @@ def main() -> None:
     args = parser.parse_args()
     if args.command == "metadata":
         write_outputs(release_metadata(tag=args.tag), args.github_output)
+    elif args.command == "verify-staged":
+        verify_staged(args.artifacts, args.target)
     elif args.command == "musl-sysroot":
         prepare_musl_sysroot(args.target, args.output)
     elif args.command == "windows-tools":

@@ -1,0 +1,122 @@
+name: v8-target
+
+on:
+  workflow_call:
+    inputs:
+      target:
+        type: string
+        required: true
+      config:
+        type: string
+        required: true
+      revision:
+        type: string
+        required: true
+      version:
+        type: string
+        required: true
+      probe:
+        type: string
+        required: true
+
+permissions:
+  actions: read
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  build:
+    runs-on: ${{ fromJSON(inputs.config).runner }}
+    timeout-minutes: 240
+    env:
+      TARGET: ${{ inputs.target }}
+      CARGO_NET_GIT_FETCH_WITH_CLI: "true"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
+        with:
+          python-version-file: .python-version
+      - name: Install Linux Cargo smoke dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes --no-install-recommends build-essential pkg-config
+          if [ "$TARGET" = aarch64-unknown-linux-gnu ]; then
+            sudo apt-get install --yes --no-install-recommends gcc-aarch64-linux-gnu libc6-dev-arm64-cross
+            echo "CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER=aarch64-linux-gnu-gcc" >> "$GITHUB_ENV"
+          fi
+      - name: Check previously staged archive and bindings
+        id: restore
+        if: fromJSON(inputs.config).source != ''
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE_RUN: ${{ fromJSON(inputs.config).source }}
+          ARTIFACT: rusty-v8-${{ inputs.version }}-${{ inputs.target }}
+          PROBE: ${{ inputs.probe }}
+        run: |
+          candidate="$(mktemp -d)"
+          if gh run download "$SOURCE_RUN" --repo "$GITHUB_REPOSITORY" --name "$ARTIFACT" --dir "$candidate" &&
+            python -B build/v8/release.py verify-staged --target "$TARGET" --artifacts "$candidate"; then
+            mkdir -p dist
+            mv "$candidate" "dist/$TARGET"
+            echo "hit=true" >> "$GITHUB_OUTPUT"
+          elif [[ -n "$PROBE" ]]; then
+            echo "::error::No valid staged pair for $TARGET in run $SOURCE_RUN"
+            exit 1
+          else
+            echo "Building $TARGET because its staged pair is unavailable or invalid"
+          fi
+      - uses: ./.github/actions/build-v8
+        if: steps.restore.outputs.hit != 'true'
+        with:
+          revision: ${{ inputs.revision }}
+          target: ${{ inputs.target }}
+      # Preserve the exact source inputs even when a consumer fails. Release
+      # aggregation still requires this job's later consumer checks to pass.
+      - name: Upload staged target inputs
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: rusty-v8-${{ inputs.version }}-${{ inputs.target }}
+          path: dist/${{ inputs.target }}/*
+          if-no-files-found: error
+          compression-level: 0
+          # A retried job replaces only its validation inputs in this run.
+          overwrite: true
+      - name: Set up Bazel consumer
+        if: runner.os == 'macOS' || inputs.target == 'x86_64-unknown-linux-gnu'
+        uses: bazel-contrib/setup-bazel@c5acdfb288317d0b5c0bbd7a396a3dc868bb0f86
+        with:
+          bazelisk-cache: true
+          disk-cache: v8-consumer-${{ inputs.target }}
+          repository-cache: true
+      - name: Install standalone probe target
+        run: rustup target add "$TARGET"
+      - name: Prepare checksum-pinned musl linker
+        if: endsWith(inputs.target, '-linux-musl')
+        run: python -B build/v8/smoke.py musl-linker --target "$TARGET" --output "$RUNNER_TEMP/v8-musl-linker" --github-env
+          "$GITHUB_ENV"
+      - name: Execute the staged sandboxed engine
+        if: fromJSON(inputs.config).arm == ''
+        run: |
+          python -B build/v8/smoke.py cargo-test --target "$TARGET" --artifacts "dist/$TARGET"
+      - name: Cross-link the staged pair with the standalone probe
+        if: fromJSON(inputs.config).arm != ''
+        run: python -B build/v8/smoke.py cargo-probe --target "$TARGET" --artifacts "dist/$TARGET" --output "probes/$TARGET"
+      - name: Upload cross-linked probe
+        if: fromJSON(inputs.config).arm != ''
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: v8-probe-${{ inputs.target }}
+          path: probes/${{ inputs.target }}/*
+          if-no-files-found: error
+          overwrite: true
+      - name: Verify native pair through the Bazel consumer
+        if: runner.os == 'macOS' || inputs.target == 'x86_64-unknown-linux-gnu'
+        run: python -B build/v8/smoke.py bazel --target "$TARGET" --artifacts "dist/$TARGET" --output "$RUNNER_TEMP/v8-bazel-inputs"

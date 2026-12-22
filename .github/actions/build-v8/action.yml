@@ -55,9 +55,6 @@ runs:
           echo 'SCCACHE_CACHE_SIZE=1G'
           echo 'SCCACHE_DIRECT=false'
           echo 'SCCACHE_IDLE_TIMEOUT=0'
-          echo 'SCCACHE_MULTILEVEL_CHAIN=disk,gha'
-          echo 'SCCACHE_GHA_ENABLED=true'
-          echo 'SCCACHE_GHA_RW_MODE=READ_ONLY'
         } >> "$GITHUB_ENV"
         {
           echo "key=$CACHE_PREFIX$RECIPE"
@@ -104,6 +101,9 @@ runs:
           test -s "$LIBCLANG_PATH/libclang.so"
           test -f "$RUSTY_V8_BINDGEN_RESOURCE_DIR/include/stddef.h"
           export LIBCLANG_PATH RUSTY_V8_BINDGEN_RESOURCE_DIR
+        fi
+        if [[ "$TARGET" == aarch64-unknown-linux-gnu ]]; then
+          export RUSTY_V8_GLIBC_PREFIX=/usr/aarch64-linux-gnu
         fi
         # Standalone V8 needs no desktop GLib. Upstream already sets this for musl.
         if [[ "$TARGET" == *-linux-gnu ]]; then

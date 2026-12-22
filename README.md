@@ -1,9 +1,17 @@
-# Ash V8 dependency distribution
+# rusty-v8
 
-This repository owns sandbox-enabled V8 source production, archive/binding pairs,
-producer toolchains and native artifact probes. It builds without an Ash checkout.
-`upstream-source-lock.json` owns the exact upstream revision, compiler and
-Windows tool inputs, and musl development packages. All seven targets use the
+[chogng/rusty-v8](https://github.com/chogng/rusty-v8) builds sandbox-enabled
+V8 libraries and matching Rust bindings for Ash. It builds all seven targets
+without an Ash checkout. The
+[release workflow](https://github.com/chogng/rusty-v8/actions/workflows/rusty-v8-release.yml)
+checks each pair before publishing the full set to
+[GitHub Releases](https://github.com/chogng/rusty-v8/releases).
+
+## Build inputs
+
+[upstream-source-lock.json](upstream-source-lock.json) pins the
+[upstream rusty_v8](https://github.com/denoland/rusty_v8) revision, compiler,
+Windows tools and musl development packages. All seven targets use the
 upstream Cargo build script, GN and Ninja. Bazel only links staged pairs into
 the standalone probe. Both consumers resolve the v8 crate from Cargo.lock.
 

@@ -13,7 +13,7 @@ on:
         required: false
         type: string
       probe_target:
-        description: Retest one available native pair without waiting for the other builds
+        description: Check one native target from source or from a specified staged run
         required: false
         type: string
       bindings_target:
@@ -76,7 +76,8 @@ jobs:
           PROBE_TARGET: ${{ inputs.probe_target }}
         run: |
           if [[ -z "$STAGED_RUN_ID" ]]; then
-            [[ -z "$PROBE_TARGET" ]] || { echo 'A single probe requires staged inputs'; exit 1; }
+            # The musl Bazel check also requires a staged GNU host pair.
+            [[ "$PROBE_TARGET" != x86_64-unknown-linux-musl ]] || { echo 'musl probe requires staged inputs'; exit 1; }
             exit 0
           fi
           [[ "$STAGED_RUN_ID" =~ ^[0-9]+$ ]]

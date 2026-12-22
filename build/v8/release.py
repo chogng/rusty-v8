@@ -288,6 +288,8 @@ def validate_gn_args(gn_args: str, target: str) -> None:
         flags["target_cpu"] = '"arm64"'
     elif re.search(r'(?m)^\s*target_cpu\s*=\s*"(?!x64")', gn_args):
         raise ValueError("Expected x64 target_cpu")
+    if target.endswith("-linux-gnu"):
+        flags["use_sysroot"] = "true"
     if target.endswith("-musl"):
         flags.update(use_musl="true", rust_prebuilt_stdlib="false")
     elif re.search(r"(?m)^\s*use_musl\s*=\s*true", gn_args):

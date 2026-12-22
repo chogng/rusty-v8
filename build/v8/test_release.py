@@ -180,6 +180,8 @@ class V8ReleaseTests(unittest.TestCase):
         with (gn_out / "args.gn").open("a") as args:
             if target.startswith("aarch64"):
                 args.write('target_cpu = "arm64"\n')
+            if target.endswith("-linux-gnu"):
+                args.write("use_sysroot = true\n")
             if target.endswith("-musl"):
                 args.write("use_musl = true\nrust_prebuilt_stdlib = false\n")
         library = "rusty_v8.lib" if target.endswith("msvc") else "librusty_v8.a"
@@ -387,6 +389,14 @@ class V8ReleaseTests(unittest.TestCase):
             )
         self.assertEqual(4 * len(pairs) + 1, len(list(self.dist.iterdir())))
         self.assertEqual(before, lock.read_bytes())
+
+    def test_reject_host_glibc_before_reusing_gnu_archive(self):
+        target = "x86_64-unknown-linux-gnu"
+        gn_out = self.write_source_output(target)
+        args = gn_out / "args.gn"
+        args.write_text(args.read_text().replace("use_sysroot = true", ""))
+        with self.assertRaisesRegex(ValueError, "use_sysroot"):
+            stage_pair(self.upstream, target, self.dist, self.root)
 
     def test_reuse_checks_one_target_independently(self):
         target = "x86_64-unknown-linux-gnu"

@@ -31,6 +31,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     outputs:
+      staged_run_id: ${{ steps.staged.outputs.run_id }}
       version: ${{ steps.metadata.outputs.version }}
       source_revision: ${{ steps.metadata.outputs.source_revision }}
       release_tag: ${{ steps.metadata.outputs.release_tag }}
@@ -47,12 +48,28 @@ jobs:
           python-version: "3.12"
       - name: Test standalone release contracts
         run: python -B -m unittest -v build.v8.test_release build.v8.test_smoke
-      - name: Verify the source of resumed artifacts
-        if: inputs.staged_run_id != ''
+      - name: Select staged inputs for native verification
+        id: staged
         env:
           GH_TOKEN: ${{ github.token }}
           STAGED_RUN_ID: ${{ inputs.staged_run_id }}
         run: |
+          # A tag can reuse only a successful validation of this exact commit.
+          # All seven pairs go through the native probes and aggregation again.
+          if [[ "$GITHUB_EVENT_NAME" == push ]]; then
+            runs="repos/$GITHUB_REPOSITORY/actions/workflows/rusty-v8-release.yml/runs"
+            run_id="$(gh api "$runs?event=workflow_dispatch&status=success&head_sha=$GITHUB_SHA" |
+              jq -r --arg repo "$GITHUB_REPOSITORY" --arg sha "$GITHUB_SHA" '
+                first(.workflow_runs[] | select(.head_repository.full_name == $repo
+                  and .path == ".github/workflows/rusty-v8-release.yml" and .head_sha == $sha
+                  and .event == "workflow_dispatch" and .conclusion == "success") | .id) // empty')"
+            if [[ "$run_id" =~ ^[0-9]+$ ]] && gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run_id/artifacts" |
+              jq -e 'any(.artifacts[]; (.name | startswith("rusty-v8-release-")) and (.expired == false))' > /dev/null; then
+              echo "run_id=$run_id" >> "$GITHUB_OUTPUT"
+            fi
+            exit 0
+          fi
+          if [[ -z "$STAGED_RUN_ID" ]]; then exit 0; fi
           [[ "$STAGED_RUN_ID" =~ ^[0-9]+$ ]]
           source_sha="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$STAGED_RUN_ID" |
             jq -er --arg repo "$GITHUB_REPOSITORY" --arg branch "$GITHUB_REF_NAME" '
@@ -62,8 +79,11 @@ jobs:
               | .head_sha | select(test("^[0-9a-f]{40}$"))')"
           gh api "repos/$GITHUB_REPOSITORY/compare/$source_sha...$GITHUB_SHA" |
             jq -e '(.status == "ahead" or .status == "identical") and
-              (.files | type == "array" and all(.[];
-                .filename == ".github/workflows/rusty-v8-release.yml" and .status == "modified"))'
+              (.files | type == "array" and length < 300 and all(.[];
+                (.filename == ".github/workflows/rusty-v8-release.yml" or
+                 .filename == "probe/src/lib.rs" or .filename == "probe/src/array_sort_regression.js")
+                and .status == "modified"))'
+          echo "run_id=$STAGED_RUN_ID" >> "$GITHUB_OUTPUT"
       - name: Resolve and validate the exact V8 pin
         id: metadata
         env:
@@ -92,10 +112,10 @@ jobs:
           ref: ${{ github.sha }}
           persist-credentials: false
       - name: Enable upstream Windows symlinks
-        if: runner.os == 'Windows' && inputs.staged_run_id == ''
+        if: runner.os == 'Windows' && needs.metadata.outputs.staged_run_id == ''
         run: git config --global core.symlinks true
       - name: Check out matching rusty_v8 source
-        if: runner.os == 'Windows' && inputs.staged_run_id == ''
+        if: runner.os == 'Windows' && needs.metadata.outputs.staged_run_id == ''
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           repository: denoland/rusty_v8
@@ -107,18 +127,18 @@ jobs:
         with:
           python-version: "3.12"
       - name: Set up compiler cache
-        if: runner.os == 'Windows' && inputs.staged_run_id == ''
+        if: runner.os == 'Windows' && needs.metadata.outputs.staged_run_id == ''
         uses: mozilla-actions/sccache-action@fc920bf0ec8de6ee65d409111f7ec508035751ba
         with:
           version: v0.16.0
       - name: Resolve upstream build toolchain
-        if: runner.os == 'Windows' && inputs.staged_run_id == ''
+        if: runner.os == 'Windows' && needs.metadata.outputs.staged_run_id == ''
         id: upstream
         run: |
           python -B build/v8/release.py windows-tools --upstream upstream-rusty-v8
           python -B build/v8/release.py upstream-toolchain --upstream upstream-rusty-v8 --github-output "$GITHUB_OUTPUT"
       - name: Install upstream toolchain and target
-        if: runner.os == 'Windows' && inputs.staged_run_id == ''
+        if: runner.os == 'Windows' && needs.metadata.outputs.staged_run_id == ''
         env:
           UPSTREAM_TOOLCHAIN: ${{ steps.upstream.outputs.toolchain }}
         run: |
@@ -134,7 +154,7 @@ jobs:
             echo "CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER=aarch64-linux-gnu-gcc" >> "$GITHUB_ENV"
           fi
       - name: Build Windows sandbox archive and binding from source
-        if: runner.os == 'Windows' && inputs.staged_run_id == ''
+        if: runner.os == 'Windows' && needs.metadata.outputs.staged_run_id == ''
         working-directory: upstream-rusty-v8
         env:
           UPSTREAM_TOOLCHAIN: ${{ steps.upstream.outputs.toolchain }}
@@ -154,7 +174,7 @@ jobs:
           disk-cache: v8-source-${{ matrix.target }}
           repository-cache: true
       - name: Build and stage archive, binding and checksums
-        if: inputs.staged_run_id == ''
+        if: needs.metadata.outputs.staged_run_id == ''
         run: |
           if [ "$RUNNER_OS" = Windows ]; then
             python -B build/v8/release.py stage --upstream upstream-rusty-v8 --target "$TARGET" --output "dist/$TARGET"
@@ -162,13 +182,13 @@ jobs:
             python -B build/v8/release.py bazel-stage --target "$TARGET" --output "dist/$TARGET"
           fi
       - name: Download the staged pair from the previous run
-        if: inputs.staged_run_id != ''
+        if: needs.metadata.outputs.staged_run_id != ''
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
         with:
           name: rusty-v8-${{ needs.metadata.outputs.version }}-${{ matrix.target }}
           path: dist/${{ matrix.target }}
           github-token: ${{ github.token }}
-          run-id: ${{ inputs.staged_run_id }}
+          run-id: ${{ needs.metadata.outputs.staged_run_id }}
       # Preserve the exact source inputs even when a consumer fails. Release
       # aggregation still requires this job's later consumer checks to pass.
       - name: Upload staged target inputs

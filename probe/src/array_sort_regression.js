@@ -70,6 +70,8 @@
     function sortSameKind(a) {
       return a.sort(() => 0);
     }
+    // Keep the weakly referenced map alive across both tier checks.
+    const keepAlive = withProperty();
     prepare(sortSameKind);
     for (let i = 0; i < 100; i++) {
       sortSameKind([{}, {}]);
@@ -83,13 +85,15 @@
       sortSameKind(withProperty());
     }
     assert(isOptimized(sortSameKind), "matching kinds deoptimized");
+    assert(keepAlive.foo === 1, "lost the reference object");
   }
 
-  checkSort(
-    new Function("fn", "%OptimizeFunctionOnNextCall(fn);"),
-    new Function("fn", "return %ActiveTierIsTurbofan(fn);"),
-  );
-  if (new Function("return %IsMaglevEnabled();")()) {
+  if (!testMaglev) {
+    checkSort(
+      new Function("fn", "%OptimizeFunctionOnNextCall(fn);"),
+      new Function("fn", "return %ActiveTierIsTurbofan(fn);"),
+    );
+  } else if (new Function("return %IsMaglevEnabled();")()) {
     checkSort(
       new Function("fn", "%OptimizeMaglevOnNextCall(fn);"),
       new Function("fn", "return %ActiveTierIsMaglev(fn);"),

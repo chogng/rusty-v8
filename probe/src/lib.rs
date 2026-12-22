@@ -56,7 +56,13 @@ mod tests {
 
     #[test]
     fn exposes_embedded_v8_version() {
-        assert_eq!(embedded_v8_version(), "15.8.62.23");
+        // The upstream Windows GN build sets v8_embedder_string in .gn.
+        let expected = if cfg!(windows) {
+            "15.8.62.23-rusty"
+        } else {
+            "15.8.62.23"
+        };
+        assert_eq!(embedded_v8_version(), expected);
     }
 
     #[test]
@@ -93,10 +99,13 @@ mod tests {
 
     #[test]
     fn array_sort_preserves_elements_across_comparator_mutation() {
-        assert_eq!(
-            evaluate_expression(include_str!("array_sort_regression.js")),
-            "true"
-        );
+        // Each tier needs fresh feedback. A second invocation in the same
+        // isolate can reuse TurboFan code before Maglev is requested.
+        let regression = include_str!("array_sort_regression.js");
+        for maglev in [false, true] {
+            let source = format!("const testMaglev = {maglev};\n{regression}");
+            assert_eq!(evaluate_expression(&source), "true");
+        }
     }
 
     #[test]

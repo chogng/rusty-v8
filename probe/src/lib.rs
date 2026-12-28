@@ -86,6 +86,14 @@ mod tests {
         }
     }
 
+    #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+    #[test]
+    fn compact_engine_keeps_turbofan_without_wasm_or_maglev() {
+        assert_eq!(evaluate_expression("typeof WebAssembly"), "undefined");
+        assert_eq!(evaluate_expression("%IsMaglevEnabled()"), "false");
+        assert_eq!(evaluate_expression("%IsTurbofanEnabled()"), "true");
+    }
+
     #[test]
     fn evaluates_integer_addition() {
         assert_eq!(evaluate_expression("1 + 2"), "3");

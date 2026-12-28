@@ -1,5 +1,6 @@
 {
   "schemaVersion": 1,
+  "releaseRevision": 2,
   "version": "158.1.0",
   "repository": "https://github.com/denoland/rusty_v8",
   "revision": "f7258fb721d8c52a96ea366a94f67c17c846fbfe",
@@ -31,7 +32,9 @@
     "url": "https://ziglang.org/download/0.15.2/zig-x86_64-linux-0.15.2.tar.xz",
     "sha256": "02aa270f183da276e5b5920b1dac44a63f1a49e55050ebde3aecc9eb82f93239"
   },
-  "patches": {},
+  "patches": {
+    "macos-turbolev.patch": "4fdf028a28ab033e0be953558641e34e38dc9782b8ccd4263b838afeaf1b23f9"
+  },
   "muslDev": {
     "x86_64": {
       "url": "https://deb.debian.org/debian/pool/main/m/musl/musl-dev_1.2.5-3.1~deb13u1_amd64.deb",

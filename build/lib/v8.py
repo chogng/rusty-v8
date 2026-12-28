@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 from dataclasses import dataclass
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -22,8 +23,10 @@ BUILD_TARGETS = {
 }
 
 
-def tag_for_version(version: str) -> str:
-    return f"rusty-v8-v{version}"
+def tag_for_version(version: str, revision: int = 1) -> str:
+    if type(revision) is not int or revision < 1:
+        raise ValueError("Expected a positive release revision")
+    return f"rusty-v8-v{version}" + (f"-r{revision}" if revision > 1 else "")
 
 
 def artifact_stem(target: str) -> str:
@@ -76,7 +79,8 @@ def load_v8_lock(path: Path = DEFAULT_LOCK) -> dict[str, V8ArtifactPair]:
         or parsed_repository.fragment
     ):
         raise RuntimeError("rusty_v8 repository must be a credential-free HTTPS URL")
-    if release != tag_for_version(version):
+    base_tag = re.escape(tag_for_version(version))
+    if not re.fullmatch(rf"{base_tag}(?:-r(?:[2-9]|[1-9][0-9]+))?", release):
         raise RuntimeError("rusty_v8 release tag does not match the locked version")
 
     artifacts = document.get("artifacts")

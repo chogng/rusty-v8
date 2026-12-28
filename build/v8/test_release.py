@@ -351,6 +351,8 @@ class V8ReleaseTests(unittest.TestCase):
             f"clang_base_path = {json.dumps(str(compiler))}\n"
         )
         with (gn_out / "args.gn").open("a") as args:
+            if target == "aarch64-apple-darwin":
+                args.write("v8_enable_webassembly = false\nv8_enable_maglev = false\n")
             if target.startswith("aarch64"):
                 args.write('target_cpu = "arm64"\n')
             if target.endswith("-linux-gnu"):
@@ -368,7 +370,9 @@ class V8ReleaseTests(unittest.TestCase):
             stage_pair(self.upstream, target, self.dist, self.root)
 
     def test_metadata_uses_exact_pins_and_rejects_wrong_release_tag(self):
-        metadata = release_metadata(self.root, f"rusty-v8-v{self.version}")
+        metadata = release_metadata(self.root, f"rusty-v8-v{self.version}-r2")
+        with self.assertRaisesRegex(ValueError, "does not match"):
+            release_metadata(self.root, f"rusty-v8-v{self.version}")
         matrix = json.loads(metadata["matrix"])["include"]
         self.assertEqual(set(load_v8_lock()), {row["target"] for row in matrix})
         self.assertEqual(7, len(matrix))
@@ -512,6 +516,15 @@ class V8ReleaseTests(unittest.TestCase):
                 ):
                     verify_release(self.dist, "chogng/rusty-v8", self.root)
         self.assertFalse((self.dist / "runtime-lock.json").exists())
+
+    def test_mac_requires_compact_engine(self):
+        target = "aarch64-apple-darwin"
+        args = self.write_source_output(target) / "args.gn"
+        original = args.read_text()
+        for feature in ("v8_enable_webassembly", "v8_enable_maglev"):
+            args.write_text(original.replace(f"{feature} = false", f"{feature} = true"))
+            with self.assertRaisesRegex(ValueError, feature):
+                stage_pair(self.upstream, target, self.dist, self.root)
 
     def test_stage_rejects_incorrect_features_and_missing_or_empty_outputs(self):
         target = "x86_64-pc-windows-msvc"

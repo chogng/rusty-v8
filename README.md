@@ -17,6 +17,10 @@ the standalone probe. Both consumers resolve the v8 crate from Cargo.lock.
 
 The source pin is **158.1.0** (V8 **15.8.62.23**). The engine includes the
 mixed-elements sort fix. The optimized sort regression runs on every native target.
+Revision 2 omits WebAssembly and Maglev on Apple Silicon macOS and makes
+Turbolev permanently inactive there. The native probe checks that TurboFan
+remains available. This recipe only affects the standalone engine.
+Electron and the other six targets keep their existing features.
 
 [build/lib/v8.py](build/lib/v8.py) defines the target list, runner selection,
 sandbox profile and file names. The producer checks the
@@ -47,7 +51,10 @@ require staged inputs and cannot fall back to an older download.
 - Each producer uses disk-only sccache and transfers the cache as one archive.
 - Set `bindings_target` to check Bindgen for one Linux target before running the
   full matrix. The check generates real bindings without building the archive.
-- A `rusty-v8-v<version>` tag reuses the complete release artifact from a successful
+- The first build uses `rusty-v8-v<version>`. For a new recipe on the same
+  crate, increment `releaseRevision` and use `rusty-v8-v<version>-r<revision>`.
+  Reset the revision to 1 when updating the crate.
+  A tag reuses the complete release artifact from a successful
   manual run on the same commit. It checks the files, digests, provenance and
   candidate lock before publication. If no artifact passes those checks, it
   builds and tests all seven targets. It publishes an immutable prerelease

@@ -29,6 +29,7 @@ runs:
       id: upstream
       run: |
         python -B build/v8/release.py windows-tools --upstream upstream-rusty-v8
+        git -C upstream-rusty-v8/v8 apply --whitespace=error -p3 "$GITHUB_WORKSPACE/third_party/v8/patches/macos-turbolev.patch"
         python -B build/v8/release.py upstream-toolchain --upstream upstream-rusty-v8 --github-output "$GITHUB_OUTPUT"
         git -C upstream-rusty-v8 apply --whitespace=error "$GITHUB_ACTION_PATH/bindings-first.patch"
     - name: Prepare musl target headers
@@ -110,6 +111,9 @@ runs:
           # Host glibc redirects libc calls to C23 symbols absent from the Bazel ABI.
           python -B build/linux/sysroot_scripts/install-sysroot.py --arch=amd64
           export GN_ARGS="$GN_ARGS use_sysroot=true"
+        fi
+        if [[ "$TARGET" == aarch64-apple-darwin ]]; then
+          export GN_ARGS="$GN_ARGS v8_enable_webassembly=false v8_enable_maglev=false"
         fi
         cargo_command=build
         if [[ "$RUSTY_V8_BINDINGS_ONLY" == true ]]; then

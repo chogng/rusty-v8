@@ -104,7 +104,7 @@ def release_metadata(root: Path = ROOT, tag: str | None = None) -> dict[str, str
         target for target, (_, smoke) in BUILD_TARGETS.items() if smoke == "link"
     }:
         raise ValueError("Every cross-linked V8 probe needs a native runner")
-    release_tag = tag_for_version(version)
+    release_tag = tag_for_version(version, source["releaseRevision"])
     if tag is not None and tag != release_tag:
         raise ValueError(f"Tag {tag} does not match {release_tag}")
     return {
@@ -276,6 +276,8 @@ def validate_gn_args(gn_args: str, target: str) -> None:
         "v8_enable_partition_alloc": "false",
         "is_debug": "false",
     }
+    if target == "aarch64-apple-darwin":
+        flags.update(v8_enable_webassembly="false", v8_enable_maglev="false")
     if target.startswith("aarch64"):
         flags["target_cpu"] = '"arm64"'
     elif re.search(r'(?m)^\s*target_cpu\s*=\s*"(?!x64")', gn_args):
